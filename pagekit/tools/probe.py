@@ -275,7 +275,7 @@ FOOTPRINT = r"""async () => {
   const has = s => !!d.querySelector(s);
   const marks = {'tabs': '.pk-tablist', 'level-filter': '.pk-levelbar', 'long-tables': '.pk-morebar', 'pinned-headings': '.pk-float',
     'charts': '.pk-mo', 'copy-out': '.pk-copybtn', 'copy-blocks': '.pk-blockcopy', 'section-links': '.pk-linkbtn',
-    'cards': 'a.pk-ref[data-pk-title]'};
+    'cards': 'a.pk-ref[data-pk-title]', 'map': '.pk-map-on'};
   const acted = Object.keys(marks).filter(k => has(marks[k]));
   if (!acted.includes('cards') && has('#pk-refdata') && has('a.pk-ref[data-pk-ref]') && !has('a.pk-ref[title]'))
     acted.push('cards');
@@ -724,6 +724,83 @@ def tab_checks(pg, frame, mode: str) -> list:
     return out
 
 
+# A map: each place's detail stays out of the way until the reader points at
+# its dot, selects it or follows a link to it; it sits inside the figure, and
+# on paper and on a phone every detail shows as a list.
+MAP_PICK = r"""async () => { const d = document, wait = ms => new Promise(r => setTimeout(r, ms));
+  const f = d.querySelector('figure.pk-map-on');
+  if (!f) return null;
+  const part = f.closest('.pk-part');
+  if (part && part.hidden) { const a = [...d.querySelectorAll('.pk-panel .pk-a1')].find(l => (l.getAttribute('href') || l.getAttribute('data-pk-href')) === '#' + part.id); if (a) { a.click(); await wait(300); } }
+  d.querySelectorAll('[data-probe-place]').forEach(x => x.removeAttribute('data-probe-place'));
+  [...f.querySelectorAll('.pk-map-pt[data-pk-place]')].forEach((b, i) => b.setAttribute('data-probe-place', i));
+  f.scrollIntoView({block: 'center', behavior: 'instant'}); await wait(150);
+  return f.querySelectorAll('.pk-map-list > li').length; }"""
+MAP_STATE = r"""() => { const f = document.querySelector('figure.pk-map-on'), r = f.getBoundingClientRect();
+  const lis = [...f.querySelectorAll('.pk-map-list > li')];
+  const shown = lis.map(li => li.getBoundingClientRect().height > 0);
+  const inside = lis.filter((li, i) => shown[i]).every(li => { const b = li.getBoundingClientRect();
+    return b.left >= r.left - 1 && b.right <= r.right + 1 && b.top >= r.top - 1; });
+  const pts = [...f.querySelectorAll('.pk-map-pt[data-pk-place]')].map(p => p.getAttribute('aria-expanded'));
+  return {shown, inside, pts}; }"""
+MAP_LINK = r"""async () => { const d = document, wait = ms => new Promise(r => setTimeout(r, ms));
+  const f = d.querySelector('figure.pk-map-on'), li = f && [...f.querySelectorAll('.pk-map-list > li')].pop();
+  if (!li) return null;
+  // A link the page held from the start: inside a viewer's frame the kit has
+  // turned every in-page link into data-pk-href, so this one is made the same way.
+  const a = d.createElement('a'), tamed = !!d.querySelector('a[data-pk-href]:not(.pk-panel a)');
+  if (tamed) { a.setAttribute('data-pk-href', '#' + li.id); a.setAttribute('role', 'link'); } else a.href = '#' + li.id;
+  a.textContent = 'to the detail'; d.querySelector('main, body').appendChild(a);
+  a.click(); await wait(500); a.remove();
+  const ok = li.getBoundingClientRect().height > 0;
+  d.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true})); await wait(100);
+  return [li.id, ok]; }"""
+
+
+def map_checks(pg, frame, mode: str) -> list:
+    out: list = []
+    n = frame.evaluate(MAP_PICK)
+    if not n:
+        return out
+    s = frame.evaluate(MAP_STATE)
+    if (pg.viewport_size or {}).get("width", 1440) <= 640:
+        out.append(["on a phone every place's detail shows as a list", all(s["shown"]), f"{sum(s['shown'])} of {n} shown"])
+        return out
+    out.append(["a map shows no detail until asked", not any(s["shown"]), f"{sum(s['shown'])} of {n} shown"])
+    frame.locator('[data-probe-place="0"] .pk-map-dot').hover()
+    pg.wait_for_timeout(200)
+    s = frame.evaluate(MAP_STATE)
+    out.append(["pointing at a dot shows its detail, inside the figure", s["shown"][0] and sum(s["shown"]) == 1 and s["inside"],
+                f"shown {s['shown']}, inside {s['inside']}"])
+    frame.locator('[data-probe-place="1"] .pk-map-dot').click()
+    pg.mouse.move(2, 2)
+    pg.wait_for_timeout(200)
+    s = frame.evaluate(MAP_STATE)
+    held = s["shown"][1] and sum(s["shown"]) == 1 and s["pts"][1] == "true" and s["inside"]
+    pg.keyboard.press("Escape")
+    pg.wait_for_timeout(150)
+    s = frame.evaluate(MAP_STATE)
+    out.append(["selecting a dot keeps its detail open; Escape closes it", held and not any(s["shown"]),
+                f"held {held}, after Escape {sum(s['shown'])} shown"])
+    frame.locator('[data-probe-place="0"]').focus()
+    pg.keyboard.press("Enter")
+    pg.wait_for_timeout(150)
+    s = frame.evaluate(MAP_STATE)
+    keyed = s["shown"][0] and s["pts"][0] == "true"
+    pg.keyboard.press("Escape")
+    pg.wait_for_timeout(150)
+    out.append(["a dot opens from the keyboard", keyed, f"shown {s['shown']}"])
+    found = frame.evaluate(MAP_LINK)
+    if found:
+        out.append(["a link to a place's detail opens it", found[1], "#" + found[0]])
+    if mode == "direct":
+        pg.emulate_media(media="print")
+        s = frame.evaluate(MAP_STATE)
+        pg.emulate_media(media="screen")
+        out.append(["on paper every place's detail prints", all(s["shown"]), f"{sum(s['shown'])} of {n}"])
+    return out
+
+
 # The title block, one part at a time: whole with the first part, the title
 # alone past it, whole again with every part shown and on paper; its words
 # are still found, and finding them shows the first part.
@@ -999,6 +1076,10 @@ def run(page_path: Path, shots: Path | None, chromium: str | None, webkit: str |
                         checks += tab_checks(pg, frame, mode)
                     except Exception as e:
                         checks.append(["tabs within a section", False, str(e).splitlines()[0][:160]])
+                    try:
+                        checks += map_checks(pg, frame, mode)
+                    except Exception as e:
+                        checks.append(["a map of places", False, str(e).splitlines()[0][:160]])
                     try:
                         checks += hero_checks(pg, frame, mode)
                     except Exception as e:

@@ -9,3 +9,4 @@ w3.org                        # the SVG namespace every inline drawing declares
 protectivesecurity.govt.nz    # the published New Zealand Protective Security Requirements, cited for markings
 # The AI coding assistant's co-author trailer address in commit messages.
 anthropic.com
+naturalearthdata.com          # Natural Earth, the public-domain map data the coastline atlas is made from

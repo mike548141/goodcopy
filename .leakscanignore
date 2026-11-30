@@ -1,0 +1,9 @@
+# Paths exempt from leakscan (fnmatch globs, not gitignore: `*` crosses `/`, no
+# leading `/` or `!`; one per line, from the repo root).
+# Keep this list SHORT and reasoned: every entry is a hole in the boundary.
+
+# The bundled coastline atlas: a public third-party data file kept byte for byte
+# as published (pagekit/NOTICE gives its source and SHA-256), so it cannot carry
+# a per-line marker. It is all coordinates, which the coordinates rule reads as
+# locations; they are the world's coastlines.
+pagekit/src/pagekit/data/countries-50m.json

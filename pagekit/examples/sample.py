@@ -178,6 +178,27 @@ TERMS = {
 }
 
 
+#: Gardens the seed was shared with, for the map (real towns, invented gardens).
+SEED_GARDENS = [
+    {"name": "Nelson", "sub": "Hillside orchard garden", "lon": 173.28, "lat": -41.27, "side": "right",
+     "detail": "<p>Fruit trees and heritage apples. 42 seed lines; swaps on the first Saturday.</p>"},
+    {"name": "Christchurch", "sub": "Riverside allotments", "lon": 172.64, "lat": -43.53, "side": "right",
+     "detail": "<p>Twelve allotments by the river. 35 seed lines, mostly beans and brassicas.</p>"},
+    {"name": "Dunedin", "sub": "Harbour community garden", "lon": 170.50, "lat": -45.87, "side": "left",
+     "detail": "<p>Cool-climate greens and potatoes. 27 seed lines; open every Sunday.</p>"},
+    {"name": "Hobart", "sub": "Seed library", "lon": 147.33, "lat": -42.88, "side": "right",
+     "detail": "<p>Where the seed is cleaned, dried and stored. 64 seed lines, sent out each autumn.</p>"},
+    {"name": "Launceston", "kind": "city", "lon": 147.14, "lat": -41.44},
+]
+
+
+def seed_map() -> str:
+    """A map of places: the sea between is drawn narrower than scale."""
+    return pagekit.geomap(SEED_GARDENS, frame={"lon": [143.35, 175.65], "lat": [-40.0, -47.0]},
+                          gaps=[{"west_of": 158.7, "close": 13.0}], ident="seed-map",
+                          label="Map of the seed library and the gardens it shares with")
+
+
 def part_season() -> str:
     return f"""
 <p id="season">A season is mostly weather and people. This part shows the site, then every working day
@@ -215,6 +236,10 @@ and a spade; morning tea is on us.</p>
 <pre><code>zone glasshouse  start 06:00  minutes 12  days mon,wed,fri
 zone raised-beds start 06:15  minutes 8   days daily
 zone orchard     start 19:30  minutes 20  days sat</code></pre>
+<h3 id="seed-swaps">Where our seed went</h3>
+<p>We swap seed with a seed library across the sea and three other gardens. Point at a garden on the map,
+or select it, to see what it grows.</p>
+{seed_map()}
 <h3 id="garden-terms">Words used here</h3>
 <p>Each of these words explains itself wherever the page first uses it in a section: rest the pointer on
 it, or tab to it.</p>

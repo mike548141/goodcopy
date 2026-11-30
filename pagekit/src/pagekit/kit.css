@@ -363,3 +363,50 @@ button.pk-inpane { font: inherit; color: var(--pk-accent); background: none; bor
 @media (hover: none) { .pk-linkbtn { opacity: .45; } }
 @media print { .pk-linkbtn { display: none !important; } }
 /* pk:end section-links */
+
+/* pk:feature map */
+/* ── a map of places: details on hover or select ─────────────────────────
+   Drawn from the markup, so it shows with scripting off too: every colour
+   falls back to the page's tokens and then to a neutral value. */
+.pk-map { position: relative; margin: .5rem 0 1.25rem; }
+.pk-map > svg { display: block; width: 100%; height: auto; }
+.pk-map-sea { fill: var(--pk-bg, var(--bg, #fff)); }
+.pk-map-land { fill: var(--surface-2, var(--pk-surface, #eceef2)); stroke: var(--pk-muted, var(--muted, #616466)); stroke-width: 1; stroke-linejoin: round; }
+.pk-map-break { fill: none; stroke: var(--pk-muted, var(--muted, #616466)); stroke-width: 1.5; stroke-linecap: round; }
+.pk-map text { font-size: 18px; fill: var(--pk-ink, var(--ink, #1d2125)); paint-order: stroke; stroke: var(--pk-bg, var(--bg, #fff)); stroke-width: 5px; stroke-linejoin: round; }
+.pk-map .pk-map-name { font-weight: 700; }
+.pk-map .pk-map-sub { font-size: 16px; fill: var(--pk-muted, var(--muted, #616466)); }
+.pk-map-city text { font-size: 16px; fill: var(--pk-muted, var(--muted, #616466)); }
+.pk-map-city circle { fill: var(--pk-muted, var(--muted, #616466)); }
+.pk-map-dot { fill: var(--brand, var(--pk-solid, #3d5a80)); stroke: var(--pk-bg, var(--bg, #fff)); stroke-width: 2; }
+.pk-map-lead { fill: none; stroke: var(--brand, var(--pk-solid, #3d5a80)); stroke-width: 1.5; }
+.pk-map-hit { fill: transparent; stroke: none; }
+.pk-map-hint, .pk-map-plain .pk-map-hit { display: none; }
+.pk-map-list { margin: .5rem 0 0; padding-left: 1.2rem; }
+.pk-map-list > li { margin: 0 0 .6rem; }
+.pk-map-title { display: block; }
+.pk-map-on .pk-map-hint { display: block; margin: .3rem 0 0; font-size: .9rem; color: var(--pk-muted, var(--muted, #616466)); }
+.pk-map-on .pk-map-pt[data-pk-place] { cursor: pointer; outline: none; }
+.pk-map-on .pk-map-pt[data-pk-place]:is(:hover, :focus-visible, [aria-expanded="true"]) .pk-map-name {
+  fill: var(--pk-accent, var(--brand-text, #3d5a80)); text-decoration: underline; }
+.pk-map-on .pk-map-pt[data-pk-place]:is(:focus-visible, [aria-expanded="true"]) .pk-map-dot { stroke: var(--pk-ink, var(--ink, #1d2125)); stroke-width: 3; }
+.pk-map-on .pk-map-list { position: absolute; left: 0; top: 0; margin: 0; padding: 0; list-style: none; width: 0; height: 0; }
+.pk-map-on .pk-map-list > li { position: absolute; z-index: 5; width: max-content; max-width: min(340px, 80vw); margin: 0;
+  background: var(--pk-bg, var(--bg, #fff)); color: var(--pk-ink, var(--ink, #1d2125)); border: 1px solid var(--pk-line, var(--line, #d0d4d9));
+  border-radius: 8px; padding: .6rem .75rem; box-shadow: 0 6px 24px rgba(0, 0, 0, .22); font-size: .92rem; line-height: 1.4; }
+.pk-map-on .pk-map-list > li[hidden] { display: none; }
+.pk-map-on .pk-map-title { margin: 0 0 .3rem; color: var(--brand-2-text, var(--pk-accent, #293241)); }
+/* A phone: the map is too small to point at, so every detail shows as a list
+   under it, as on paper. */
+@media (max-width: 640px) {
+  .pk-map-on .pk-map-hint { display: none; }
+  .pk-map-on .pk-map-list { position: static; width: auto; height: auto; margin: .5rem 0 0; padding-left: 1.2rem; list-style: disc; }
+  .pk-map-on .pk-map-list > li, .pk-map-on .pk-map-list > li[hidden] { display: list-item; position: static; box-shadow: none; border: 0;
+    padding: 0; margin: 0 0 .6rem; max-width: none; width: auto; background: none; }
+}
+@media print {
+  .pk-map-on .pk-map-hint { display: none !important; }
+  .pk-map-on .pk-map-list { position: static !important; width: auto !important; height: auto !important; padding-left: 1.2rem !important; list-style: disc !important; }
+  .pk-map-on .pk-map-list > li { display: list-item !important; position: static !important; box-shadow: none !important; border: 0 !important; padding: 0 !important; max-width: none !important; width: auto !important; }
+}
+/* pk:end map */

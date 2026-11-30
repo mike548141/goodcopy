@@ -59,7 +59,7 @@ or on paper, the page shows everything.
 the panel with its search and contents, parts, links that land, light and
 dark, markings and watermarks, print. The other features (`pagekit.FEATURES`:
 tabs, showing items by level, long tables, pinned headings, charts, cards for identifiers and terms,
-copying a table or diagram, copying a block, a link to any section) go into a
+copying a table or diagram, copying a block, a link to any section, maps) go into a
 page only when its markup uses them, found while the page is built
 (`features_needed(html)`); nobody keeps a list. A page names any its markup
 does not show (content its own script adds later) with `page(features=…)` or
@@ -255,6 +255,25 @@ to add a feature, are in `docs/optional-features.md`.
   its paragraphs. It uses the copy command, which works inside SharePoint,
   OneDrive and Teams viewers; where even that is refused, the block's text is
   selected for the reader's own Ctrl+C. Off with `data-pk-copy="off"`.
+- **A map of places.** `geomap(places, frame=…)` returns a
+  `<figure class="pk-map">` to put in a page's content: the coastline from
+  the bundled atlas (Natural Earth's 1:50m countries; `land(["554"])` gives
+  one country's rings, or pass `coast=` your own), a dot per place with its
+  label to the left or right, and each place's detail (`detail=`, HTML)
+  shown when the reader points at the dot or its label. Selecting it (click,
+  tap, Enter or Space) keeps the detail open until it is selected again,
+  another place is, the reader selects elsewhere or presses Escape; a link
+  to a detail opens it (like any figure, a map is outside the panel's
+  search). Labels on one side that would meet
+  are spread apart and lined up in a column. A place of `kind="city"` is a
+  small mark and a name, for bearings. Where a frame spans two land masses
+  with wide sea between, `gaps=[{"west_of": lon, "close": degrees}]` draws
+  that sea narrower than scale: land west of `west_of` moves east, each land
+  mass whole, break marks (short waves) sit in the sea that is left, clear
+  of the labels, and the
+  map's accessible name says the distance is not to scale. With scripting
+  off, on paper, or on a phone, where the map is too small to point at,
+  every detail shows as a list under the map.
 - **Macrons**: UTF-8 declared first, text stored composed (NFC), `lang`
   attributes on the page and on the te reo name.
 - **Print**: everything open, every part, black on white, link addresses shown.

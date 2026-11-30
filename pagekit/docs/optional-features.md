@@ -35,6 +35,7 @@ Everything else is optional (`pagekit.FEATURES`):
 | `copy-out` (a table or diagram) | a table of two or more rows with two or more cells in a row, or an SVG not drawn small |
 | `copy-blocks` | a `pre`, a `.pk-message` or an element with `data-pk-copy-label` |
 | `section-links` | an h2 to h4 or a fold title outside the page's furniture (the panel gives headings ids as it runs, so an id is not required) |
+| `map` | a `figure.pk-map` (what `geomap()` returns) |
 
 ## How a page says what it uses
 

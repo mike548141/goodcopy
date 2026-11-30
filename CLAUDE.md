@@ -125,9 +125,10 @@ reader features built in (a contents panel with search, parts shown one at a
 time, long tables that open at their first rows, pinned table headings, links
 that land in closed sections, tabs within a section, identifiers and defined
 terms that explain themselves, copying a table or a diagram out, a link to any
-section, charts that draw when seen, security markings and watermarks). It is
-standard-library Python plus one stylesheet and one script, inlined into every
-page. `pagekit/README.md` is its reference. Keep it standard-library only:
+section, charts that draw when seen, maps of places, security markings and
+watermarks). It is standard-library Python plus one stylesheet and one script,
+inlined into every page, and a bundled coastline atlas (public-domain data)
+that maps are drawn from. `pagekit/README.md` is its reference. Keep it standard-library only:
 other pieces may depend on PageKit, never the other way round.
 
 ## 🛑 The rule that outranks everything else here

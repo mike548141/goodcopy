@@ -97,3 +97,8 @@
   earlier check could leave the mouse over that table (a defined term clicked
   in one of its cells), where the button rightly shows. `examples/table_term.py`
   builds a page with that shape for the probe.
+- Maps of places: `geomap(places, frame=…)` draws coastlines from a bundled
+  atlas (Natural Earth's 1:50m countries, `land()`), a labelled dot per
+  place with its detail on hover or select, labels spread so they never
+  meet, and seas drawn narrower than scale where a frame spans two land
+  masses. The `map` feature comes into a page only when it holds one.

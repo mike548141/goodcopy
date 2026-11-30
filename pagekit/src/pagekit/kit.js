@@ -2069,6 +2069,97 @@ function initLinks() {
 on("built", initLinks);
 /* pk:end section-links */
 
+/* pk:feature map */
+/* ── 13. A map shows a place's detail when asked ─────────────────────────
+ * A <figure class="pk-map"> (built by pagekit.geomap) holds a drawing with a
+ * dot and label per place, then a list of each place's detail. With the
+ * script running, the list leaves the page's flow: pointing at a dot or its
+ * label shows that place's detail beside it, and selecting it (click, tap,
+ * Enter or Space) keeps it open until it is selected again, another place
+ * is, the reader selects elsewhere or presses Escape. A link to a detail
+ * opens it. With scripting off, on paper or on a phone (where the map is
+ * too small to point at), the list shows under the map. */
+var maps = [];
+function mapPlace(m, pt) {
+  var fig = m.fig, li = doc.getElementById(pt.getAttribute("aria-controls"));
+  if (!li) return;
+  li.hidden = false;
+  var r = fig.getBoundingClientRect(), d = pt.querySelector(".pk-map-dot").getBoundingClientRect();
+  var x = d.left - r.left + d.width / 2, y = d.top - r.top + d.height / 2, w = li.offsetWidth, h = li.offsetHeight;
+  var left = pt.getAttribute("data-side") === "left" ? x + 18 : x - 18 - w;
+  if (left < 0) left = x + 18;
+  if (left + w > r.width) left = Math.max(0, x - 18 - w);
+  li.style.left = left + "px";
+  li.style.top = Math.min(Math.max(0, y - h / 2), Math.max(0, r.height - h)) + "px";
+}
+function mapShow(m, pt, pin) {
+  if (m.open && m.open !== pt) mapHide(m);
+  mapPlace(m, pt);
+  pt.setAttribute("aria-expanded", "true");
+  m.open = pt;
+  m.pinned = !!pin;
+}
+function mapHide(m) {
+  if (!m.open) return;
+  var li = doc.getElementById(m.open.getAttribute("aria-controls"));
+  if (li) li.hidden = true;
+  m.open.setAttribute("aria-expanded", "false");
+  m.open = null;
+  m.pinned = false;
+}
+function mapToggle(m, pt) { if (m.open === pt && m.pinned) mapHide(m); else mapShow(m, pt, true); }
+function initMaps() {
+  each(doc.querySelectorAll("figure.pk-map"), function (fig) {
+    var list = fig.querySelector(".pk-map-list");
+    if (!list || fig.classList.contains("pk-map-on")) return;
+    var m = { fig: fig, list: list, open: null, pinned: false };
+    each(list.children, function (li) { li.hidden = true; });
+    fig.classList.add("pk-map-on");
+    each(fig.querySelectorAll(".pk-map-pt[data-pk-place]"), function (pt) {
+      pt.addEventListener("mouseenter", function () { if (!m.pinned) mapShow(m, pt, false); });
+      pt.addEventListener("mouseleave", function () { if (!m.pinned && m.open === pt) mapHide(m); });
+      pt.addEventListener("click", function () { mapToggle(m, pt); });
+      pt.addEventListener("keydown", function (e) {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); mapToggle(m, pt); }
+      });
+    });
+    maps.push(m);
+  });
+  if (!maps.length) return;
+  doc.addEventListener("click", function (e) {
+    var t = e.target.closest ? e.target : null, a = t && t.closest('a[href^="#"], a[data-pk-href]'), to = null;
+    if (a) try { to = doc.getElementById(decodeURIComponent(linkTarget(a).slice(1))); } catch (x) {}
+    maps.forEach(function (m) {
+      /* A click elsewhere closes the open detail, but not the click on a link
+       * that has just opened one (inside a viewer's frame the kit follows the
+       * link before this runs). */
+      if (m.open && !(t && t.closest(".pk-map-pt, .pk-map-list")) && !(to && m.list.contains(to))) mapHide(m);
+    });
+  });
+  doc.addEventListener("keydown", function (e) {
+    if (e.key !== "Escape") return;
+    maps.forEach(function (m) { var pt = m.open; if (pt) { mapHide(m); try { pt.focus(); } catch (x) {} } });
+  });
+  addEventListener("resize", function () { maps.forEach(function (m) { if (m.open) mapPlace(m, m.open); }); });
+}
+/* A link into a place's detail opens it, pinned. */
+function openMapHolding(n) {
+  var li = n && n.closest ? n.closest(".pk-map-list > li") : null;
+  if (!li) return;
+  maps.forEach(function (m) {
+    if (!m.list.contains(li)) return;
+    var pt = m.fig.querySelector('.pk-map-pt[aria-controls="' + li.id + '"]');
+    if (pt) mapShow(m, pt, true);
+  });
+}
+on("built", initMaps);
+on("open", openMapHolding);
+on("print", function () { maps.forEach(function (m) { each(m.list.children, function (li) { li.hidden = false; }); }); });
+on("unprint", function () {
+  maps.forEach(function (m) { each(m.list.children, function (li) { li.hidden = !(m.open && m.open.getAttribute("aria-controls") === li.id); }); });
+});
+/* pk:end map */
+
 /* ── wiring ─────────────────────────────────────────────────────────────── */
 function init() {
   root.classList.add("pk", "pk-js");

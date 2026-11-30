@@ -36,7 +36,7 @@ Changelog = "https://github.com/mike548141/goodcopy/blob/main/pagekit/CHANGELOG.
 where = ["src"]
 
 [tool.setuptools.package-data]
-pagekit = ["kit.js", "kit.css", "base.css", "py.typed"]
+pagekit = ["kit.js", "kit.css", "base.css", "py.typed", "data/*.json"]
 
 [tool.ruff]
 line-length = 150

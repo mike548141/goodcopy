@@ -13,6 +13,10 @@ Two ways in:
 Either way a page carries the kit's core and only the optional features its
 content uses (``FEATURES``, found by ``features_needed``).
 
+``geomap(places, frame=...)`` draws a map of places for a page's content:
+coastlines from the bundled atlas, a labelled dot per place, and each place's
+detail shown when the reader points at it or selects it.
+
 ``check(html)`` reports anything that would stop a page travelling as one
 file: an external script, style, font or picture, a missing or late character
 set, a missing language, text that is not in composed Unicode form (macrons
@@ -43,6 +47,9 @@ from collections.abc import Iterable, Sequence
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
+
+from .geomap import geomap as geomap
+from .geomap import land as land
 
 HERE = Path(__file__).resolve().parent
 VERSION = "0.1.0"   # the package version; a test holds it to pyproject.toml
@@ -280,6 +287,7 @@ FEATURES: dict[str, tuple[str, ...]] = {
     "copy-out": ("cells", "pane", "clipboard"),
     "copy-blocks": ("clipboard",),
     "section-links": ("clipboard",),
+    "map": (),
 }
 #: Parts that several features use: a table's cells read as text, the side
 #: pane, and the copy command with its notice. Each comes in once, with
@@ -421,6 +429,8 @@ class _Uses(HTMLParser):
             self.found.add("cards")
         if a.get("data-pk-filter", "off").strip() not in ("", "off"):
             self.found.add("level-filter")
+        if tag == "figure" and "pk-map" in cls:
+            self.found.add("map")
         if "pk-tabs" in cls:
             rec.update(kind="tabs", panes=0)
         if "pk-tab" in cls and self.stack and self.stack[-1][3].get("kind") == "tabs":

@@ -6,6 +6,7 @@ The browser half is exercised by `tools/probe.py` in real engines.
 
 from __future__ import annotations
 
+import inspect
 import json
 import re
 import shutil
@@ -638,6 +639,7 @@ USES = {
                  '<p><a href="#x"><svg width="16" height="16" viewBox="0 0 16 16"></svg></a></p>'),
     "copy-blocks": ("<pre>make check</pre>", "<figure><pre>a drawing in text</pre></figure>"),
     "section-links": ("<h3>Soil</h3>", "<header><h2>Masthead</h2></header><h1>Title</h1>"),
+    "map": ('<figure class="pk-map"><svg viewBox="0 0 9 9"></svg></figure>', '<div class="pk-map"><p>a note</p></div>'),
 }
 
 
@@ -720,3 +722,98 @@ def test_the_table_term_page_keeps_the_shape_the_probe_needs(tmp_path):
     assert {"cards", "copy-out"} <= set(carried) and not {"tabs", "copy-blocks"} & set(carried)
     first = re.search(r"<table\b.*?</table>", text, re.S)
     assert first and 'class="pk-ref pk-term"' in first.group(0)
+
+
+# ── maps ────────────────────────────────────────────────────────────────────
+
+#: Two invented islands either side of a wide sea, as (lon, lat) rings.
+WEST_ISLAND = [(10.0, -40.0), (12.0, -40.0), (12.0, -42.0), (10.0, -42.0)]
+EAST_ISLAND = [(30.0, -40.0), (32.0, -40.0), (32.0, -42.0), (30.0, -42.0)]
+PLACES = [
+    {"name": "Harbour", "sub": "Where boats tie up", "lon": 31.0, "lat": -40.5, "side": "left", "detail": "<p>Twelve moorings.</p>"},
+    {"name": "Hill", "lon": 31.2, "lat": -40.6, "side": "left", "detail": "<p>A lookout.</p>"},
+    {"name": "Point", "lon": 31.1, "lat": -40.7, "side": "left", "detail": "<p>A light.</p>"},
+    {"name": "Bay", "lon": 11.0, "lat": -41.0, "side": "right", "detail": "<p>A beach.</p>"},
+    {"name": "Town", "kind": "city", "lon": 10.5, "lat": -41.5},
+]
+FRAME = {"lon": [9.0, 33.0], "lat": [-39.0, -43.0]}
+WIDTH = inspect.signature(kit.geomap).parameters["width"].default
+
+
+def _labels(fig: str) -> list[tuple[float, float, str]]:
+    return [(float(x), float(y), t) for x, y, t in
+            re.findall(r'<text class="pk-map-name" x="([-\d.]+)" y="([-\d.]+)"[^>]*>([^<]*)</text>', fig)]
+
+
+def test_a_map_draws_a_dot_label_and_detail_per_place():
+    fig = kit.geomap(PLACES, frame=FRAME, coast=[WEST_ISLAND, EAST_ISLAND],
+                     ident="m")
+    assert fig.startswith('<figure class="pk-map" id="m">') and fig.endswith("</figure>")
+    assert fig.count('class="pk-map-dot"') == 4 and fig.count('class="pk-map-land"') == 2
+    ids = re.findall(r'aria-controls="([^"]+)"', fig)
+    assert ids == ["m-1", "m-2", "m-3", "m-4"] and all(f'<li id="{i}">' in fig for i in ids)
+    assert '<g class="pk-map-city">' in fig and "Town" in fig and "Town" not in fig.split('<ul class="pk-map-list">')[1]
+    assert "<h" not in fig, "a detail's title is not a heading, so it gets no section link"
+
+
+def test_labels_beside_each_other_are_spread_apart_and_lined_up():
+    fig = kit.geomap(PLACES, frame=FRAME, coast=[WEST_ISLAND, EAST_ISLAND])
+    left = sorted(lb for lb in _labels(fig) if lb[2] in ("Harbour", "Hill", "Point"))
+    assert len({x for x, _, _ in left}) == 1, "one column"
+    ys = sorted(y for _, y, _ in left)
+    assert all(b - a >= 19 for a, b in zip(ys, ys[1:], strict=False)), f"labels meet: {ys}"
+
+
+def test_a_gap_draws_the_sea_narrower_and_moves_each_land_mass_whole():
+    frame = FRAME
+    plain = kit.geomap(PLACES[3:4], frame=frame, coast=[WEST_ISLAND, EAST_ISLAND])
+    gap = kit.geomap(PLACES[3:4], frame=frame, coast=[WEST_ISLAND, EAST_ISLAND], gaps=[{"west_of": 20.0, "close": 12.0}])
+    first_x = [float(m) for m in re.findall(r'class="pk-map-land" d="M([-\d.]+),', gap)]
+    unit = WIDTH / (33.0 - (9.0 + 12.0))
+    assert abs(first_x[0] - (10.0 + 12.0 - 21.0) * unit) < 0.2, "the west island moved east by the gap"
+    assert abs(first_x[1] - (30.0 - 21.0) * unit) < 0.2, "the east island stayed"
+    assert 'class="pk-map-break"' in gap and 'class="pk-map-break"' not in plain
+    assert "not to scale" in gap and "not to scale" not in plain
+
+
+def test_a_map_refuses_a_frame_the_wrong_way_round():
+    with pytest.raises(ValueError):
+        kit.geomap([], frame={"lon": [33.0, 9.0], "lat": [-39.0, -43.0]}, coast=[])
+    with pytest.raises(ValueError):
+        kit.geomap([], frame={"lon": [9.0, 33.0], "lat": [-43.0, -39.0]}, coast=[])
+
+
+def test_a_map_escapes_what_it_is_given_as_text():
+    fig = kit.geomap([{"name": "<b>&</b>", "sub": '"x"', "lon": 11.0, "lat": -41.0}],
+                     frame=FRAME, coast=[], label="<i>")
+    assert "<b>" not in fig and "&lt;b&gt;&amp;&lt;/b&gt;" in fig and "&quot;x&quot;" in fig and "<i>" not in fig
+    assert "pk-map-list" not in fig, "with no detail there is nothing to list, hint or open"
+
+
+def test_the_bundled_atlas_holds_coastlines_by_country():
+    rings = kit.land(["554"])
+    assert len(rings) > 10 and all(-180 <= lo <= 180 and -90 <= la <= 90 for r in rings for lo, la in r)
+    assert len(kit.land()) > len(rings)
+    assert kit.land(["999"]) == []
+
+
+def test_a_page_with_a_map_carries_the_map_feature_and_only_then():
+    fig = kit.geomap(PLACES[:1], frame=FRAME, coast=[EAST_ISLAND])
+    with_map = kit.page("Places", body=fig)
+    assert "map" in kit.features_carried(with_map) and "function initMaps(" in with_map and ".pk-map-on" in with_map
+    without = kit.page("Places", body="<p>No map.</p>")
+    assert "function initMaps(" not in without and ".pk-map-on" not in without
+    assert "charts" not in kit.features_carried(with_map), "a map is not a chart"
+
+
+def test_a_map_across_the_antimeridian_keeps_each_coast_whole_and_draws_nothing_from_the_far_side():
+    ring = [(178.15, -40.5), (-178.85, -40.5), (-178.85, -42.5), (178.15, -42.5)]   # across the antimeridian
+    far = [(-60.0, -30.0), (-40.0, -30.0), (-40.0, -45.0), (-60.0, -45.0)]           # the other side of the world
+    fig = kit.geomap([{"name": "East", "lon": -177.45, "lat": -41.0}], frame={"lon": [171.35, 187.35], "lat": [-38.0, -44.0]},
+                     coast=[ring, far])
+    unit = WIDTH / 16
+    assert fig.count('class="pk-map-land"') == 1
+    xs = [float(x) for x in re.findall(r"[ML]([-\d.]+),", fig.split('class="pk-map-land" d="')[1].split('"')[0])]
+    assert max(xs) - min(xs) == pytest.approx(3 * unit, abs=0.5), "three degrees wide, not the world"
+    dot = float(re.search(r'class="pk-map-dot" cx="([-\d.]+)"', fig).group(1))
+    assert dot == pytest.approx((-177.45 + 360 - 171.35) * unit, abs=0.5)
