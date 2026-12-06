@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Build examples/estate.html: an estate map of an invented organisation.
+"""Build examples/estate.html: an estate map of an invented organisation,
+and examples/estate-sequence.html: its flows, each drawn as a sequence.
 
 The subject is an invented ferry company's computing: three server rooms of
 its own, two cloud tenancies and the services it subscribes to, across five
@@ -8,12 +9,14 @@ the people who use it as a band across the top. It is large on purpose, so
 the probe drives the map at scale: a dozen columns, boxes nested four deep,
 and about sixty flows and integrations. Every name, date and figure is invented; product
 names are of common public software, with versions and support dates made up
-for the sample. The page opens with the diagram filling the window. The
-browser probe drives every control.
+for the sample. Each page opens filling the window, and each links to the
+other: the map's flow list to a flow's sequence, and each column and step of
+a sequence to its box on the map. The browser probe drives every control.
 
-    python3 examples/estate.py [-o OUT.html]
+    python3 examples/estate.py [-o OUT.html] [--sequence OUT.html]
 
-The page is built on demand and not kept in the repository (it is ignored).
+The pages are built on demand and not kept in the repository (they are
+ignored).
 """
 from __future__ import annotations
 
@@ -301,19 +304,31 @@ MODEL: dict = {
 SOURCES = {"Network scan, Feb 2030": "p-scan"}
 
 
-def build() -> str:
-    return pagekit.estatemap_page(MODEL, src_prov=SOURCES, brand=BRAND, byline="Invented content",
-                                  meta=["Sample"], footer="Example Ferries · invented content for showing the estate map")
+def build(sequence_href: str | None = "estate-sequence.html") -> str:
+    return pagekit.estatemap_page(MODEL, src_prov=SOURCES, sequence_href=sequence_href, brand=BRAND,
+                                  byline="Invented content", meta=["Sample"],
+                                  footer="Example Ferries · invented content for showing the estate map")
+
+
+def build_sequence(map_href: str | None = "estate.html") -> str:
+    return pagekit.estatemap_sequence_page(MODEL, src_prov=SOURCES, map_href=map_href, brand=BRAND,
+                                           byline="Invented content", meta=["Sample"],
+                                           footer="Example Ferries · invented content for showing the estate map")
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("-o", "--out", type=Path, default=HERE / "estate.html")
+    ap.add_argument("--sequence", type=Path, help="where the page of sequences goes (beside the map by default)")
     args = ap.parse_args()
-    args.out.write_text(build(), encoding="utf-8")
-    probs = pagekit.check(args.out.read_text(encoding="utf-8"))
-    print(f"wrote {args.out}" + ("" if not probs else "; " + "; ".join(probs)))
-    return 1 if probs else 0
+    seq = args.sequence or args.out.with_name(args.out.stem + "-sequence.html")
+    bad = 0
+    for dest, text in ((args.out, build(seq.name)), (seq, build_sequence(args.out.name))):
+        dest.write_text(text, encoding="utf-8")
+        probs = pagekit.check(dest.read_text(encoding="utf-8"))
+        print(f"wrote {dest}" + ("" if not probs else "; " + "; ".join(probs)))
+        bad += len(probs)
+    return 1 if bad else 0
 
 
 if __name__ == "__main__":

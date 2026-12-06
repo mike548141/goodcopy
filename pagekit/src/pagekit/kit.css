@@ -684,4 +684,79 @@ html.pk-em-fill, html.pk-em-fill body { overflow: hidden; }
   .pk-em-filled { position: static !important; }
   html.pk-em-fill, html.pk-em-fill body { overflow: visible !important; }
 }
+/* links between the map and the page of sequences */
+.pk-em-seqlink { display: inline-block; margin: 6px 0 2px; font-size: 12.5px; color: var(--em-brand-text); }
+.pk-em-seqlink[hidden] { display: none; }
+.pk-em-lseq { margin-left: 6px; font-size: .92em; }
+/* the flows, one at a time, as a sequence: a column per box on the path, an
+   arrow per step; then the same steps as a list, which is what a phone and
+   paper show. The title and the list stay in view when the drawing scrolls
+   sideways; the column heads stay in view when it scrolls down. */
+.pk-es-on > .pk-em-cap, .pk-es-on > .pk-em-list { display: none; }
+.pk-es-back { display: inline-block; margin: 0 0 8px; font-size: 13px; color: var(--em-brand-text); }
+.pk-es-main { padding-bottom: 30px; }
+.pk-es-head, .pk-es-steps { position: sticky; left: 0; box-sizing: border-box; max-width: 100%; }
+.pk-es-head { padding: 14px 18px 2px; }
+.pk-es-head p { margin: 0 0 6px; }
+.pk-es-kind { font-size: 11px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--em-muted); }
+.pk-es-title { font-size: 19px; font-weight: 700; line-height: 1.25; color: var(--em-brand-text); }
+.pk-es-sum { max-width: 80ch; font-size: 13.5px; color: var(--em-muted); }
+.pk-es-head .pk-es-note { display: inline-block; padding: 3px 9px; border-left: 3px dashed var(--em-amber); background: var(--em-amber-bg); font-size: 13px; }
+.pk-es-tomap { font-size: 13px; color: var(--em-brand-text); }
+.pk-es-canvas { width: max-content; min-width: 100%; box-sizing: border-box; padding: 0 18px; }
+.pk-es-heads { position: sticky; top: 0; z-index: 3; box-sizing: content-box; padding: 8px 0; background: var(--em-bg); }
+.pk-es-col { position: absolute; top: 8px; display: flex; gap: 6px; align-items: flex-start; box-sizing: border-box; padding: 6px 8px;
+  border: 1.5px solid var(--em-brand); border-radius: 8px; background: var(--em-surface); color: var(--em-ink); text-decoration: none;
+  font-size: 12px; line-height: 1.25; }
+a.pk-es-col:hover { background: var(--em-chg-bg); }
+.pk-es-ct { min-width: 0; }
+.pk-es-ct b { display: block; font-size: 13px; overflow-wrap: anywhere; }
+.pk-es-cp { display: block; color: var(--em-muted); overflow-wrap: anywhere; }
+.pk-es-col.pk-es-off { border-style: dashed; border-color: var(--em-unk); background: var(--em-bg); color: var(--em-muted); }
+.pk-es-body { position: relative; }
+.pk-es-body > svg { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+.pk-es-life { stroke: var(--em-line); stroke-width: 1.5; stroke-dasharray: 4 4; }
+.pk-es-life.pk-es-offline { stroke-dasharray: 1 6; }
+.pk-em-fl.pk-es-offline { stroke: var(--em-unk); stroke-dasharray: 1 5; }
+.pk-es-arrow { fill: var(--em-brand); }
+.pk-es-arrow.inferred { fill: var(--em-amber); }
+.pk-es-arrow.unknown, .pk-es-arrow.pk-es-offline { fill: var(--em-unk); }
+.pk-es-dot { fill: var(--em-fill); }
+.pk-es-msg, .pk-es-det { position: absolute; box-sizing: border-box; overflow-wrap: anywhere; }
+.pk-es-msg { font-size: 13px; line-height: 1.3; }
+.pk-es-ml { font-weight: 650; color: var(--em-ink); background: var(--em-bg); }
+a.pk-es-ml { text-decoration: none; }
+a.pk-es-ml:hover, a.pk-es-ml:focus-visible { text-decoration: underline; color: var(--em-brand-text); }
+.pk-es-n { display: inline-block; box-sizing: border-box; min-width: 21px; height: 21px; margin-right: 6px; padding: 0 5px; border-radius: 11px;
+  background: var(--em-fill); color: var(--em-on); font-size: 11.5px; font-weight: 800; line-height: 21px; text-align: center; }
+.pk-es-msg.inferred .pk-es-n, .pk-em-inferred > .pk-es-n { background: var(--em-amber); color: var(--em-bg); }
+.pk-es-msg .pk-em-conf { margin-left: 2px; }
+.pk-es-msg .pk-em-drill { display: inline-block; margin: 2px 0 0 4px; }
+.pk-es-det { font-size: 12.5px; line-height: 1.3; color: var(--em-muted); }
+.pk-es-det > span { display: block; background: var(--em-bg); }
+.pk-em-d > span { display: block; }
+.pk-es-seen { font-style: italic; }
+.pk-es-off .pk-es-n { background: var(--em-unk); }
+.pk-es-msg.pk-es-off .pk-es-ml { color: var(--em-muted); }
+.pk-es-notnow .pk-es-body, .pk-es-notnow .pk-es-col { opacity: .6; }
+.pk-es-steps { padding: 6px 18px 0; }
+.pk-es-steps .pk-em-path { max-width: 900px; }
+.pk-es-steps li.pk-es-off { border-left-style: dashed; border-left-color: var(--em-unk); }
+.pk-es-steps .pk-em-drill { display: inline-block; margin-left: 6px; }
+.pk-es-route { margin-top: 2px; }
+/* A phone: the controls above the steps as a list; the drawing needs a wide
+   screen. Paper: the chosen flow's title and its steps as a list. */
+@media (max-width: 640px) {
+  .pk-es-on > .pk-em-app { flex-direction: column; height: auto; min-height: 0; overflow: visible; }
+  .pk-es-on .pk-em-ctl { flex: none; border-right: 0; border-bottom: 1px solid var(--em-line); }
+  .pk-es-on .pk-em-main { overflow: visible; }
+  .pk-es-canvas, .pk-es-on .pk-em-ctl .pk-em-hint { display: none; }
+}
+@media print {
+  .pk-es-on > .pk-em-app { display: block; height: auto; min-height: 0; border: 0; overflow: visible; }
+  .pk-es-on .pk-em-ctl, .pk-es-on .pk-es-canvas, .pk-es-on .pk-em-pop, .pk-es-on .pk-em-drill, .pk-es-on .pk-em-conf { display: none !important; }
+  .pk-es-on .pk-em-main { overflow: visible; }
+  .pk-es-on:not(.pk-es-has) > .pk-em-app { display: none; }
+  .pk-es-on:not(.pk-es-has) > .pk-em-list { display: block; }
+}
 /* pk:end estate-map */

@@ -24,6 +24,8 @@ links into hidden places, charts that draw when seen, copying a table or a
 diagram out and a link to a section (by real mouse clicks), tabs within a
 section (by real clicks and keys), the title block one part at a time, an
 estate map (every layer, point in time, flow, overlay, search and detail),
+a page of an estate map's flows as sequences (every flow, the point in time,
+the links to and from the map),
 showing items by level (by real clicks and keys), defined terms, a link arriving
 into a closed section, the theme switch, reduced motion, print) and checks each did what
 it should. Screenshots go to ``--shots``.
@@ -47,6 +49,7 @@ import glob
 import json
 import sys
 from pathlib import Path
+from urllib.parse import unquote, urlparse
 
 from playwright.sync_api import sync_playwright
 
@@ -276,7 +279,7 @@ FOOTPRINT = r"""async () => {
   const has = s => !!d.querySelector(s);
   const marks = {'tabs': '.pk-tablist', 'level-filter': '.pk-levelbar', 'long-tables': '.pk-morebar', 'pinned-headings': '.pk-float',
     'charts': '.pk-mo', 'copy-out': '.pk-copybtn', 'copy-blocks': '.pk-blockcopy', 'section-links': '.pk-linkbtn',
-    'cards': 'a.pk-ref[data-pk-title]', 'map': '.pk-map-on', 'estate-map': '.pk-em-on'};
+    'cards': 'a.pk-ref[data-pk-title]', 'map': '.pk-map-on', 'estate-map': '.pk-em-on, .pk-es-on'};
   const acted = Object.keys(marks).filter(k => has(marks[k]));
   if (!acted.includes('cards') && has('#pk-refdata') && has('a.pk-ref[data-pk-ref]') && !has('a.pk-ref[title]'))
     acted.push('cards');
@@ -806,7 +809,7 @@ def map_checks(pg, frame, mode: str) -> list:
 # says. Each step reads the page's own model, so any estate map can be probed.
 ESTATE = r"""async () => { const d = document, wait = ms => new Promise(r => setTimeout(r, ms)), out = [];
   const add = (n, ok, det) => out.push([n, !!ok, det || '']);
-  const f = d.querySelector('figure.pk-estate');
+  const f = d.querySelector('figure.pk-estate:not(.pk-em-seqfig)');
   if (!f) return null;
   const part = f.closest('.pk-part');
   if (part && part.hidden) { const a = [...d.querySelectorAll('.pk-panel .pk-a1')].find(l => (l.getAttribute('href') || l.getAttribute('data-pk-href')) === '#' + part.id); if (a) { a.click(); await wait(300); } }
@@ -901,6 +904,9 @@ ESTATE = r"""async () => { const d = document, wait = ms => new Promise(r => set
     const full = places.every(e => getComputedStyle(e).opacity === '1');
     const off = [...grid.querySelectorAll('.pk-em-node:not(.pk-em-path) > .pk-em-nh')].map(e => +getComputedStyle(e).opacity);
     const readable = off.every(o => o >= 0.6 && o <= 0.65);
+    const toSeq = f.querySelector('.pk-em-ctl .pk-em-seqlink'), seqAt = f.getAttribute('data-em-seq');
+    if (seqAt) add('the map links flow "' + fl.label + '" to its sequence', toSeq && seen(toSeq) && toSeq.getAttribute('href') === seqAt + '#s=' + encodeURIComponent(st) + '&f=' + encodeURIComponent(fl.id)
+        && f.querySelector('.pk-em-pbd a.pk-em-seqlink'), toSeq ? toSeq.getAttribute('href') : 'no link');
     add('flow "' + fl.label + '" is drawn through its hops', dots >= 1 && (fl.hops.length < 2 || lines >= 1) && items === fl.hops.length,
         lines + ' lines, ' + dots + ' step marks, ' + items + ' steps listed');
     add('while "' + fl.label + '" is drawn the places keep full strength and other boxes stay readable', full && readable && off.length > 0,
@@ -990,7 +996,7 @@ ESTATE = r"""async () => { const d = document, wait = ms => new Promise(r => set
     add('Hosting folds every geography at once', [...grid.querySelectorAll('[data-geo]')].every(b => b.getAttribute('aria-expanded') === 'false') && !grid.querySelector('.pk-em-place'));
     grid.querySelector('[data-geoall]').click(); await wait(120); }
   return out; }"""
-ESTATE_PRINT = r"""() => { const f = document.querySelector('figure.pk-estate'); if (!f) return null;
+ESTATE_PRINT = r"""() => { const f = document.querySelector('figure.pk-estate:not(.pk-em-seqfig)'); if (!f) return null;
   const seen = e => !!e && e.getClientRects().length > 0 && e.getBoundingClientRect().height > 0;
   return [seen(f.querySelector('.pk-em-list')), !seen(f.querySelector('.pk-em-app'))]; }"""
 
@@ -1004,6 +1010,161 @@ def estate_checks(pg, frame, mode: str) -> list:
         s = frame.evaluate(ESTATE_PRINT)
         pg.emulate_media(media="screen")
         out.append(["on paper every box of the estate map prints as lists", all(s), str(s)])
+    return out
+
+
+# A page of an estate map's flows drawn as sequences: the drawing replaces the
+# lists, each flow draws a column per box on its path and an arrow per step,
+# the drawing reads the point in time, and every column and step links to its
+# box on the map. Each step reads the page's own model.
+SEQUENCE = r"""async () => { const d = document, wait = ms => new Promise(r => setTimeout(r, ms)), out = [];
+  const add = (n, ok, det) => out.push([n, !!ok, det || '']);
+  const f = d.querySelector('figure.pk-em-seqfig');
+  if (!f) return null;
+  const M = JSON.parse(f.querySelector('script.pk-es-data').textContent), T = M.text || {};
+  const app = f.querySelector('.pk-em-app'), list = f.querySelector('.pk-em-list'), canvas = f.querySelector('.pk-es-canvas');
+  const seen = e => !!e && e.getClientRects().length > 0 && e.getBoundingClientRect().height > 0;
+  const sel = f.querySelector('[data-em="flow"]'), base = f.getAttribute('data-em-map');
+  const lives = (n, st) => !n || !n['in'] || n['in'].includes(st);
+  const pickState = async st => { f.querySelector('[data-em-state="' + st + '"]').click(); await wait(150); };
+  const pick = async id => { sel.value = id; sel.dispatchEvent(new Event('change', {bubbles: true})); await wait(200); };
+  const steps = fl => fl.hops.map((h, i) => ({ hop: h, num: String(i + 1) }));
+  if (innerWidth <= 640) {
+    const items = f.querySelectorAll('.pk-es-steps ol.pk-em-path > li').length, fl = M.flows.find(x => x.id === sel.value);
+    add('on a phone the chosen flow shows as a list of its steps', seen(app) && !seen(canvas) && !seen(list) && fl && items === fl.hops.length,
+        items + ' steps listed' + (seen(canvas) ? '; the drawing shows' : ''));
+    return out; }
+  add('the page of sequences replaces its lists with the drawing', f.classList.contains('pk-es-on') && seen(app) && seen(canvas) && !seen(list));
+  if (f.hasAttribute('data-pk-fill')) { const r = f.getBoundingClientRect();
+    add('a page of sequences gives them the window', r.left <= 0.5 && Math.abs(r.width - innerWidth) <= 1 && r.height >= innerHeight - 60, Math.round(r.width) + ' x ' + Math.round(r.height)); }
+  const opened = M.flows.filter(fl => !fl.integ).concat(M.flows.filter(fl => fl.integ).slice(0, 3));
+  let drawn = 0, ordered = 0, styled = 0, clear = 0, linked = 0, listed = 0;
+  const bad = [];
+  for (const fl of opened) {
+    const st = M.states.map(s => s.id).find(s => lives(fl, s) && fl.hops.every(h => lives(M.boxes[h.node], s))) || (fl.in || [M.states[0].id])[0];
+    await pickState(st); await pick(fl.id);
+    const cols = [...f.querySelectorAll('.pk-es-col')].map(c => c.getAttribute('data-node'));
+    const want = [...new Set(fl.hops.map(h => h.node))];
+    const paths = [...f.querySelectorAll('.pk-es-body > svg path.pk-em-fl:not(.pk-em-halo)')];
+    const msgs = [...f.querySelectorAll('.pk-es-msg')], items = f.querySelectorAll('.pk-es-steps ol.pk-em-path > li').length;
+    if (cols.length === want.length && msgs.length === fl.hops.length && paths.length === fl.hops.length - 1) drawn++; else bad.push(fl.id + ' drawn');
+    if (cols.join('|') === want.join('|')) ordered++; else bad.push(fl.id + ' order');
+    if (paths.every((p, i) => p.classList.contains(fl.hops[i + 1].ev || 'records'))) styled++; else bad.push(fl.id + ' style');
+    // Every label and detail sits below the one before it: nothing overlaps.
+    const boxes = [...f.querySelectorAll('.pk-es-msg, .pk-es-det')].map(e => e.getBoundingClientRect());
+    if (boxes.every((r, i) => !i || r.top >= boxes[i - 1].bottom - 1)) clear++; else bad.push(fl.id + ' overlap');
+    if (items === fl.hops.length) listed++; else bad.push(fl.id + ' list');
+    if (base) { const links = [...f.querySelectorAll('a.pk-es-col, a.pk-es-ml')];
+      const ok = links.length === cols.length + 2 * fl.hops.length && links.every(a => { const h = a.getAttribute('href'), q = new URLSearchParams(h.split('#')[1] || '');
+        const node = a.classList.contains('pk-es-col') ? a.getAttribute('data-node') : null;
+        return h.startsWith(base + '#') && q.get('f') === fl.id && M.states.some(s => s.id === q.get('s')) && (!node || q.get('n') === node) && M.boxes[q.get('n')]; });
+      if (ok) linked++; else bad.push(fl.id + ' links'); }
+  }
+  const n = opened.length;
+  add('each flow draws a column per box on its path and an arrow per step', drawn === n, drawn + ' of ' + n + (bad.length ? '; ' + bad.join(', ') : ''));
+  add('the columns are in the order the path first reaches each box', ordered === n, ordered + ' of ' + n);
+  add('each arrow is drawn by how we know its step', styled === n, styled + ' of ' + n);
+  add('no step\'s words lie over another\'s', clear === n, clear + ' of ' + n);
+  add('each flow\'s steps are listed below the drawing', listed === n, listed + ' of ' + n);
+  if (base) add('every column and step links to its box on the map, with the flow and a point in time', linked === n, linked + ' of ' + n);
+  const longest = opened.slice().sort((a, b) => b.hops.length - a.hops.length)[0];
+  if (longest) { await pickState((longest.in || [M.states[0].id])[0]); await pick(longest.id);
+    // A short window, so even a short flow has steps to scroll past; scroll
+    // to the drawing's last step, not past it to the list below.
+    const main = f.querySelector('.pk-es-main'), heads = f.querySelector('.pk-es-heads'), was = app.style.height;
+    const cv = f.querySelector('.pk-es-canvas');
+    app.style.height = '320px'; await wait(150);
+    main.scrollTop = cv.offsetTop + cv.offsetHeight - main.clientHeight; await wait(150);
+    const top = heads.getBoundingClientRect().top, mt = main.getBoundingClientRect().top, moved = main.scrollTop > 40;
+    add('the column heads stay in view as the steps scroll', moved && Math.abs(top - mt) <= 2,
+        (moved ? 'scrolled ' + main.scrollTop + 'px; ' : 'did not scroll; ') + Math.round(top - mt) + 'px from the top');
+    main.scrollTop = 0; app.style.height = was; await wait(150); }
+  const outOf = M.flows.find(fl => fl.in && M.states.some(s => !fl.in.includes(s.id)));
+  if (outOf) { const st = M.states.find(s => !outOf.in.includes(s.id)).id;
+    await pickState(outOf.in[0]); await pick(outOf.id); await pickState(st);
+    const note = f.querySelector('.pk-es-note'), opt = [...sel.options].find(o => o.value === outOf.id);
+    add('a flow that does not exist at the point in time chosen is shown as such', sel.value === outOf.id && note && seen(note)
+        && f.querySelector('.pk-es-canvas.pk-es-notnow') && opt && opt.textContent.includes(T.notNow), outOf.id + ' at ' + st); }
+  const gap = (() => { for (const fl of M.flows) for (const s of M.states) if (lives(fl, s.id)) {
+    const off = fl.hops.find(h => !lives(M.boxes[h.node], s.id)); if (off) return [fl, s.id, off.node]; } return null; })();
+  if (gap) { await pickState(gap[1]); await pick(gap[0].id);
+    const col = f.querySelector('.pk-es-col[data-node="' + CSS.escape(gap[2]) + '"]');
+    add('a box on the path that does not exist then is drawn as such', col && col.classList.contains('pk-es-off') && col.textContent.includes(T.notNow), gap[0].id + ' at ' + gap[1] + ': ' + gap[2]); }
+  const deep = M.flows.find(fl => fl.hops.some(h => h.sub));
+  if (deep) { await pickState((deep.in || [M.states[0].id])[0]); await pick(deep.id);
+    const at = deep.hops.findIndex(h => h.sub), drill = f.querySelector('.pk-es-msg [data-drill]');
+    drill.click(); await wait(200);
+    const nums = [...f.querySelectorAll('.pk-es-msg .pk-es-n')].map(e => e.textContent);
+    const want = deep.hops.length - 1 + deep.hops[at].sub.length;
+    add('a step with steps inside opens into them', nums.includes((at + 1) + '.1') && nums.length === want, nums.join(' '));
+    const shut = f.querySelector('.pk-es-msg [data-drill][aria-expanded="true"]'); if (shut) { shut.click(); await wait(150); }
+    add('and closes again', f.querySelectorAll('.pk-es-msg').length === deep.hops.length); }
+  const told = M.flows.find(fl => fl.hops.some(h => h.seen));
+  if (told) { await pickState((told.in || [M.states[0].id])[0]); await pick(told.id);
+    const i = told.hops.findIndex(h => h.seen), meter = f.querySelectorAll('.pk-es-msg')[i].querySelector('.pk-em-conf');
+    meter.click(); await wait(150);
+    const said = f.querySelector('.pk-em-pop:not([hidden]) .pk-em-seen');
+    add('how a step was seen opens from its evidence meter', said && said.textContent === told.hops[i].seen, said ? said.textContent : 'not shown');
+    meter.click(); await wait(100); }
+  if (location.protocol === 'file:') add('the point in time and flow are kept in the address', /(^|&)f=/.test(location.hash.slice(1)) && /(^|&)s=/.test(location.hash.slice(1)), location.hash);
+  return out; }"""
+SEQUENCE_PRINT = r"""() => { const f = document.querySelector('figure.pk-em-seqfig'); if (!f) return null;
+  const seen = e => !!e && e.getClientRects().length > 0 && e.getBoundingClientRect().height > 0;
+  return [seen(f.querySelector('.pk-es-steps ol.pk-em-path')), seen(f.querySelector('.pk-es-title')),
+          !seen(f.querySelector('.pk-es-canvas')), !seen(f.querySelector('.pk-em-ctl'))]; }"""
+SEQUENCE_OPEN = r"""() => { const f = document.querySelector('figure.pk-em-seqfig'); if (!f) return null;
+  const M = JSON.parse(f.querySelector('script.pk-es-data').textContent);
+  const fl = M.flows.filter(x => x.in && x.in.length && x.in[0] !== M.states[0].id)[0] || M.flows[0];
+  const st = (fl.in || M.states.map(s => s.id)).slice(-1)[0];
+  const node = fl.hops[fl.hops.length - 1].node;
+  return {flow: fl.id, state: st, node: node, label: (M.boxes[node] || {}).label || '', map: f.getAttribute('data-em-map')}; }"""
+SEQUENCE_READ = r"""() => { const f = document.querySelector('figure.pk-em-seqfig');
+  return {flow: f.querySelector('[data-em="flow"]').value, state: (f.querySelector('[data-em-state][aria-pressed="true"]') || {}).getAttribute('data-em-state'),
+          title: f.querySelector('.pk-es-title').textContent}; }"""
+MAP_READ = r"""() => { const f = document.querySelector('figure.pk-estate:not(.pk-em-seqfig)'); if (!f) return null;
+  const sel = f.querySelector('[data-em="flow"]'), link = f.querySelector('.pk-em-ctl .pk-em-seqlink');
+  return {flow: sel && sel.value, pane: (f.querySelector('.pk-em-panel:not([hidden]) .pk-em-ph') || {}).textContent || '',
+          hops: f.querySelectorAll('.pk-em-hop').length, link: link && !link.hidden ? link.getAttribute('href') : null}; }"""
+
+
+def sequence_checks(pg, frame, mode: str) -> list:
+    out = frame.evaluate(SEQUENCE)
+    if not out:
+        return []
+    if mode != "direct" or (pg.viewport_size or {}).get("width", 1440) <= 640:
+        return out
+    pg.emulate_media(media="print")
+    s = frame.evaluate(SEQUENCE_PRINT)
+    pg.emulate_media(media="screen")
+    out.append(["on paper the chosen flow prints as its title and steps, without the drawing", all(s), str(s)])
+    # The address opens at what it names; a step's link opens the map there.
+    want = frame.evaluate(SEQUENCE_OPEN)
+    here = pg.url.split("#")[0]
+    pg.goto(f"{here}#s={want['state']}&f={want['flow']}")
+    pg.reload()
+    pg.wait_for_timeout(600)
+    got = frame.evaluate(SEQUENCE_READ)
+    out.append(["the page opens at the point in time and flow its address names",
+                got["flow"] == want["flow"] and got["state"] == want["state"], f"{got['flow']} at {got['state']}"])
+    if want["map"] and Path(unquote(urlparse(here).path)).with_name(want["map"]).exists():
+        col = f".pk-es-col[data-node=\"{want['node']}\"]"
+        try:
+            pg.click(col, timeout=5000)
+        except Exception as e:
+            out.append(["a column opens the map at its box, with the flow drawn and its path marked", False,
+                        f"no column for {want['node']} to select: {str(e).splitlines()[0]}"])
+            return out
+        pg.wait_for_load_state()
+        pg.wait_for_timeout(1500)
+        m = pg.evaluate(MAP_READ) or {}
+        label = m.get("pane", "")
+        out.append(["a column opens the map at its box, with the flow drawn and its path marked",
+                    m.get("flow") == want["flow"] and label == want["label"] and m.get("hops", 0) > 0,
+                    f"{m.get('flow')}; box {label!r}; {m.get('hops')} boxes marked"])
+        out.append(["and the map links that flow back to its sequence",
+                    bool(m.get("link")) and f"f={want['flow']}".replace(":", "%3A") in m["link"], str(m.get("link"))])
+        pg.go_back()
+        pg.wait_for_timeout(400)
     return out
 
 
@@ -1290,6 +1451,10 @@ def run(page_path: Path, shots: Path | None, chromium: str | None, webkit: str |
                         checks += estate_checks(pg, frame, mode)
                     except Exception as e:
                         checks.append(["an estate map", False, str(e).splitlines()[0][:160]])
+                    try:
+                        checks += sequence_checks(pg, frame, mode)
+                    except Exception as e:
+                        checks.append(["a page of sequences", False, str(e).splitlines()[0][:160]])
                     try:
                         checks += hero_checks(pg, frame, mode)
                     except Exception as e:

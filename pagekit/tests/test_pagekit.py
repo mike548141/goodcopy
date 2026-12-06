@@ -1112,3 +1112,89 @@ def test_the_estate_page_builds_and_passes_both_checks(tmp_path):
     text = dest.read_text(encoding="utf-8")
     assert "estate-map" in kit.features_carried(text)
     assert '<span class="pk-em-asof">' not in text, "the sample has no as-of line"
+    seq = (tmp_path / "estate-sequence.html").read_text(encoding="utf-8")
+    assert kit.check(seq) == [] and "estate-map" in kit.features_carried(seq)
+    assert 'data-em-seq="estate-sequence.html"' in text and 'data-em-map="estate.html"' in seq
+
+
+# ── an estate map's flows as sequences, on a page of their own ─────────────
+
+def _seq_data(fig):
+    return json.loads(fig.split('<script type="application/json" class="pk-es-data">')[1].split("</script>")[0])
+
+
+def test_a_sequence_page_carries_the_flows_and_only_the_boxes_their_steps_name():
+    model = _estate(changes=[{"when": "2030-02", "what": "Shop moved", "ids": ["shop"]},
+                             {"when": "2030-03", "what": "Door fixed", "ids": ["door"]}])
+    model["flows"][0]["hops"][0]["prov"] = ["p1"]
+    model["provenance"]["p2"] = {"title": "Not cited by any step"}
+    data = _seq_data(kit.estatemap_sequence(model, ident="s"))
+    assert [f["id"] for f in data["flows"]] == ["order", "int:feed", "int:back"]
+    assert set(data["boxes"]) == {"shop", "srv", "vm", "shop-api", "west/agent"}
+    assert data["boxes"]["vm"] == {"label": "Guest", "in": ["now", "mid"], "place": "East room"}, "its own states within its parent's"
+    assert set(data["provenance"]) == {"p1", "int-source-1"}
+    assert [c["what"] for c in data["changes"]] == ["Shop moved"]
+    assert "places" not in data and "software" not in data and "who_runs" not in data
+
+
+def test_a_sequence_page_embeds_its_model_so_nothing_in_it_can_close_the_script():
+    fig = kit.estatemap_sequence(_estate(title="A </script><script>alert(1)</script> & \u2028 <!--"), ident="s")
+    data = fig.split('<script type="application/json" class="pk-es-data">')[1].split("</script>")[0]
+    assert "<" not in data and ">" not in data and "&" not in data and "\u2028" not in data
+    assert fig.count("</script>") == 1 and "<script>alert" not in fig
+
+
+def test_a_sequence_page_lists_every_flow_s_steps_for_scripting_off():
+    fig = kit.estatemap_sequence(_estate(), ident="s")
+    lists = fig.split('<div class="pk-em-list">')[1].split('<script type="application/json"')[0]
+    assert lists.index("Journey: An order") < lists.index("Stock feed") < lists.index("Returns"), "flows, then integrations"
+    assert '<p class="pk-em-lhead">Flows (1)</p>' in lists and '<p class="pk-em-lhead">Integrations (2)</p>' in lists
+    assert "Stored <span" in lists and "(Shop → Server)" in lists and "Written" in lists
+    assert "<a " not in lists, "no map to link to"
+
+
+def test_a_sequence_page_links_each_step_to_its_box_on_the_map():
+    fig = kit.estatemap_sequence(_estate(), ident="s", map_href="map.html")
+    assert 'data-em-map="map.html"' in fig
+    lists = fig.split('<div class="pk-em-list">')[1]
+    assert '<a href="map.html#s=now&amp;f=order&amp;n=shop">Order taken</a>' in lists
+    assert '<a href="map.html#s=now&amp;f=int%3Afeed&amp;n=west%2Fagent">' in lists
+
+
+def test_a_link_to_the_map_opens_where_the_flow_and_its_box_both_exist():
+    from pagekit.estatemap import _first_state
+    states = [{"id": "now"}, {"id": "mid"}, {"id": "end"}]
+    assert _first_state(states, {"in": ["mid", "end"]}) == "mid"
+    assert _first_state(states, {"in": ["mid", "end"]}, {"in": ["now", "end"]}) == "end"
+    assert _first_state(states, {"in": ["mid"]}, {"in": ["now"]}) == "mid", "the flow's own, when they never meet"
+    assert _first_state(states, {}) == "now"
+
+
+def test_an_estate_map_links_each_flow_to_its_sequence_only_when_told_where():
+    fig = kit.estatemap(_estate(), ident="e", sequence_href="flows.html")
+    assert 'data-em-seq="flows.html"' in fig
+    assert '<a class="pk-em-lseq" href="flows.html#s=now&amp;f=order">Show it as a sequence</a>' in fig
+    plain = kit.estatemap(_estate(), ident="e")
+    assert "data-em-seq" not in plain and "pk-em-lseq" not in plain
+
+
+@pytest.mark.parametrize("bad", ["javascript:alert(1)", "data:text/html,x", "map.html#top", "a map.html", "map\n.html"])
+def test_a_link_between_the_pages_must_be_a_plain_address(bad):
+    with pytest.raises(ValueError):
+        kit.estatemap_sequence(_estate(), map_href=bad)
+    with pytest.raises(ValueError):
+        kit.estatemap(_estate(), sequence_href=bad)
+
+
+def test_a_link_between_the_pages_may_be_relative_or_web():
+    for good in ("../maps/map.html", "https://example.org/map.html", "map.html?v=2"):
+        assert f'data-em-map="{good}"' in kit.estatemap_sequence(_estate(), map_href=good)
+
+
+def test_a_sequence_page_opens_filling_the_window_and_carries_the_feature():
+    out = kit.estatemap_sequence_page(_estate(lede="What runs where."), map_href="map.html")
+    assert 'data-pk-fill="on"' in out and "<title>Workshop estate: Flows and integrations, step by step" in out
+    assert 'content="What runs where."' in out and kit.check(out) == []
+    assert "estate-map" in kit.features_carried(out) and "function estateSequence(" in out and ".pk-es-col" in out
+    words = kit.estatemap_sequence_page(_estate(text={"seqTitle": "Journeys"}))
+    assert "<title>Workshop estate: Journeys" in words

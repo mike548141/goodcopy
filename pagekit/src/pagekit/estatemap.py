@@ -14,6 +14,10 @@ and how long that is supported, and how we know.
 the model as JSON for the page's script, and every box as nested lists, which
 is what shows with scripting off and on paper. `estatemap_page()` returns a
 whole page that opens with the diagram filling the window.
+`estatemap_sequence()` and `estatemap_sequence_page()` draw the same model's
+flows and integrations one at a time as a sequence (a column per box on the
+path, an arrow per step), on a page of their own linked both ways with the
+map's.
 
 Before it renders, `prepare()` does the work any model needs (copies of a box
 per place, layers folded inside others, which states each box exists in,
@@ -29,6 +33,7 @@ import html as _html
 import json
 import re
 import sys
+import urllib.parse
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
@@ -80,6 +85,14 @@ DEFAULT_TEXT: dict[str, Any] = {
     "hideControls": "Hide controls", "showControls": "Show controls",
     "listHint": "Every box in the diagram, place by place.", "inStates": "Exists at",
     "months": "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec",
+    "seqOpen": "Show it as a sequence", "seqTitle": "Flows and integrations, step by step",
+    "seqSteps": "The steps, in order", "seqList": "The steps as a list", "seqPick": "Choose a flow or integration",
+    "seqHint": "Each column is a box the flow passes through, and each arrow is a step, drawn by how we know it.",
+    "seqHintMap": "Select a column or a step to see it on the estate map.",
+    "toMap": "Back to the estate map", "toMapFlow": "Show it on the estate map",
+    "toMapBox": "Show this on the estate map", "onMap": "on the map",
+    "notNow": "Not at this point", "flowNotNow": "Not at the point in time chosen. It exists at: {states}.",
+    "noFlows": "There are no flows or integrations to show.",
 }
 
 #: How a support date colours a box's information mark. ``red`` is a date or
@@ -465,9 +478,10 @@ def _date(d: Any, months: list[str]) -> str:
     return str(d)
 
 
-def _outline(pm: dict) -> str:
+def _outline(pm: dict, seq_href: str | None = None) -> str:
     """Every box as nested lists, place by place, then every flow's steps:
-    what a reader has with scripting off, and on paper."""
+    what a reader has with scripting off, and on paper. With ``seq_href``
+    each flow links to its sequence on that page."""
     t = pm["text"]
     months = str(t.get("months") or DEFAULT_TEXT["months"]).split()
     states = {s["id"]: s.get("short") or s.get("label") or s["id"] for s in pm["states"]}
@@ -533,16 +547,29 @@ def _outline(pm: dict) -> str:
                             + (f' <span class="pk-em-lsub">({_e(t["seen"])}: {_e(h["seen"])})</span>' if h.get("seen") else "")
                             + (("<ol>" + "".join(f'<li>{_e(s.get("label") or s.get("node"))}</li>' for s in h["sub"]) + "</ol>")
                                if h.get("sub") else "") + "</li>" for h in f.get("hops") or [])
+            seq = (f' <a class="pk-em-lseq" href="{_e(_hashed(seq_href, s=_first_state(pm["states"], f), f=f["id"]))}">'
+                   f'{_e(t["seqOpen"])}</a>') if seq_href else ""
             items.append(f'<li><strong>{_e(f.get("kind") or "")}: {_e(f.get("label") or f["id"])}</strong>'
                          + (f' <span class="pk-em-lsub">{_e(f["summary"])}</span>' if f.get("summary") else "")
-                         + f"<ol>{steps}</ol></li>")
+                         + seq + f"<ol>{steps}</ol></li>")
         flows = f'<p class="pk-em-lhead">{_e(t["flows"])}</p><ul class="pk-em-lflows">{"".join(items)}</ul>'
     return (f'<div class="pk-em-list"><p class="pk-em-lhead">{_e(t["listHint"])}</p>'
             f'<ul class="pk-em-lplaces">{"".join(place(p) for p in places)}</ul>{flows}</div>')
 
 
+def _prepared(model: Mapping[str, Any], src_prov: SrcProv | None) -> dict[str, Any]:
+    """The model prepared and checked, with what it lacks reported on stderr."""
+    pm = prepare_estate(model, src_prov=src_prov)
+    missing = check_estate(pm)
+    if missing:
+        print("pagekit: estate map: no lifecycle entry for software " + ", ".join(missing), file=sys.stderr)
+    for gone in pm.get("skipped") or []:
+        print(f"pagekit: estate map: integration {gone['id']} not drawn: {gone['why']}", file=sys.stderr)
+    return pm
+
+
 def estatemap(model: Mapping[str, Any], *, src_prov: SrcProv | None = None, ident: str = "pk-estate",
-              fill: bool = False) -> str:
+              fill: bool = False, sequence_href: str | None = None) -> str:
     """One estate map, as a ``<figure class="pk-estate">``.
 
     ``model`` is the estate-map model (plain dicts: ``title``, ``states``,
@@ -555,30 +582,215 @@ def estatemap(model: Mapping[str, Any], *, src_prov: SrcProv | None = None, iden
 
     ``fill`` opens the diagram filling the window (the reader can go back to
     the page), which is what a page that is only the diagram wants. Only the
-    first estate map on a page keeps its view in the page's address."""
-    pm = prepare_estate(model, src_prov=src_prov)
-    missing = check_estate(pm)
-    if missing:
-        print("pagekit: estate map: no lifecycle entry for software " + ", ".join(missing), file=sys.stderr)
-    for gone in pm.get("skipped") or []:
-        print(f"pagekit: estate map: integration {gone['id']} not drawn: {gone['why']}", file=sys.stderr)
+    first estate map on a page keeps its view in the page's address.
+
+    ``sequence_href`` is the address of the page `estatemap_sequence_page`
+    made from the same model (relative, or http or https; no ``#``): the
+    flow list then links each flow to its sequence there. Without it, no
+    link is drawn."""
+    seq = _link_base(sequence_href, "sequence_href")
+    pm = _prepared(model, src_prov)
     t = pm["text"]
     cap = (f'<figcaption class="pk-em-cap"><strong>{_e(pm.get("title") or "")}</strong>'
            + (f' <span>{_e(pm["lede"])}</span>' if pm.get("lede") else "")
            + (f' <span class="pk-em-asof">{_e(pm["asof"])}</span>' if pm.get("asof") else "") + "</figcaption>")
     data = f'<script type="application/json" class="pk-em-data">{_json(pm)}</script>'
-    attrs = ' data-pk-fill="on"' if fill else ""
+    attrs = (' data-pk-fill="on"' if fill else "") + (f' data-em-seq="{_e(seq)}"' if seq else "")
     label = _e(pm.get("title") or t["aboutTitle"])
     return (f'<figure class="pk-estate" id="{_e(ident)}" aria-label="{label}" data-pk-copy="off" '
-            f'data-pk-motion="off" data-pk-link="off"{attrs}>{cap}{_outline(pm)}{data}</figure>')
+            f'data-pk-motion="off" data-pk-link="off"{attrs}>{cap}{_outline(pm, seq)}{data}</figure>')
 
 
-def estatemap_page(model: Mapping[str, Any], *, src_prov: SrcProv | None = None, **page_args: Any) -> str:
+def estatemap_page(model: Mapping[str, Any], *, src_prov: SrcProv | None = None,
+                   sequence_href: str | None = None, **page_args: Any) -> str:
     """A whole page that is one estate map, opening with the diagram filling
     the window. ``page_args`` go to `pagekit.page` (``brand``, ``lang``,
     ``published``, ``marking``…); the title and description come from the
-    model unless given."""
+    model unless given. ``sequence_href`` is as for `estatemap`."""
     from . import page
     page_args.setdefault("description", str(model.get("lede") or ""))
     return page(str(page_args.pop("title", None) or model.get("title") or ""),
-                body=estatemap(model, src_prov=src_prov, fill=True), prose=False, **page_args)
+                body=estatemap(model, src_prov=src_prov, fill=True, sequence_href=sequence_href),
+                prose=False, **page_args)
+
+
+# ── a page of the flows, each drawn as a sequence ───────────────────────────
+
+_SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
+
+
+def _link_base(href: str | None, name: str) -> str | None:
+    """The address of another page, checked: relative, or http or https, and
+    with no ``#`` (the view is added after one). None or empty: no link."""
+    if not href:
+        return None
+    href = str(href)
+    if "#" in href or any(c.isspace() or ord(c) < 32 for c in href):
+        raise ValueError(f"{name} must have no '#', spaces or control characters: {href!r}")
+    m = _SCHEME.match(href)
+    if m and m.group(0).lower() not in ("http:", "https:"):
+        raise ValueError(f"{name} must be relative, or http or https: {href!r}")
+    return href
+
+
+def _hashed(base: str, **view: Any) -> str:
+    """``base`` with a view in its address: ``#s=…&f=…&n=…``, in that order."""
+    bits = [f"{k}={urllib.parse.quote(str(v), safe='')}" for k, v in view.items() if v]
+    return base + ("#" + "&".join(bits) if bits else "")
+
+
+def _lives(n: Mapping[str, Any] | None, sid: str) -> bool:
+    return not n or not n.get("in") or sid in n["in"]
+
+
+def _first_state(states: Sequence[Mapping[str, Any]], f: Mapping[str, Any], box: Mapping[str, Any] | None = None) -> str:
+    """The first point in time at which the flow exists and, when given, the
+    box does too; else the flow's first; else the model's first."""
+    order = [str(st["id"]) for st in states]
+    for sid in order:
+        if _lives(f, sid) and _lives(box, sid):
+            return sid
+    return next((sid for sid in order if _lives(f, sid)), order[0] if order else "")
+
+
+def _hop_nodes(f: Mapping[str, Any]) -> Iterable[str]:
+    for h in f.get("hops") or []:
+        yield str(h.get("node"))
+        for x in h.get("sub") or []:
+            yield str(x.get("node"))
+
+
+def _sequence_model(pm: dict) -> dict[str, Any]:
+    """What the sequence page draws: the flows, and only the boxes, sources
+    and changes their steps name, each box with the place it sits in and the
+    points in time it exists at (its own within its parent's)."""
+    where: dict[str, tuple[dict, dict]] = {}
+    for place in pm["places"]:
+        for b in _boxes(place):
+            where[b["id"]] = (b, place)
+    cited = {n for f in pm["flows"] for n in _hop_nodes(f)}
+    boxes: dict[str, dict[str, Any]] = {}
+    for bid in sorted(cited):
+        if bid not in where:
+            continue
+        b, place = where[bid]
+        one: dict[str, Any] = {"label": b.get("label") or bid}
+        for k in ("sub", "icon", "kindLabel", "in"):
+            if b.get(k):
+                one[k] = b[k]
+        if b is not place:
+            one["place"] = place.get("label") or place["id"]
+        boxes[bid] = one
+    prov_ids = {p for f in pm["flows"] for h in f.get("hops") or [] for x in [h, *(h.get("sub") or [])]
+                for p in x.get("prov") or []}
+    out: dict[str, Any] = {k: pm[k] for k in ("title", "lede", "asof", "states", "text", "flows") if k in pm}
+    out.update(boxes=boxes, provenance={k: v for k, v in pm["provenance"].items() if k in prov_ids},
+               changes=[c for c in pm.get("changes") or [] if set(c.get("ids") or []) & cited])
+    return out
+
+
+def _sequence_outline(pm: dict, sm: dict, map_href: str | None) -> str:
+    """Every flow's steps as lists, flows first and then integrations: what a
+    reader has with scripting off. With ``map_href`` each step links to its
+    box on the estate map."""
+    t = pm["text"]
+    states = {st["id"]: st.get("short") or st.get("label") or st["id"] for st in pm["states"]}
+    boxes = sm["boxes"]
+
+    def name(node: str | None) -> str:
+        return str((boxes.get(node) or {}).get("label") or node or "")
+
+    def step(f: dict, h: dict, prev: str | None) -> str:
+        node = str(h.get("node"))
+        words = _e(h.get("label") or name(node))
+        if map_href:
+            there = _hashed(map_href, s=_first_state(pm["states"], f, boxes.get(node)), f=f["id"], n=node)
+            words = f'<a href="{_e(there)}">{words}</a>'
+        route = f"{_e(name(prev))} → {_e(name(node))}" if prev and prev != node else _e(name(node))
+        bits = [f' <span class="pk-em-lsub">({route})</span>']
+        if h.get("detail"):
+            bits.append(f'<span class="pk-em-lmeta">{_e(h["detail"])}</span>')
+        if h.get("seen"):
+            bits.append(f'<span class="pk-em-lmeta">{_e(t["seen"])}: {_e(h["seen"])}</span>')
+        ev = (t.get("evidence") or {}).get(h.get("ev") or "records")
+        if ev:
+            bits.append(f'<span class="pk-em-lmeta">{_e(t["howWeKnow"])}: {_e(ev)}</span>')
+        return f"<li>{words}{''.join(bits)}"
+
+    def flow(f: dict) -> str:
+        rows, prev = [], None
+        for h in f.get("hops") or []:
+            inner = ""
+            if h.get("sub"):
+                at, subs = prev, []
+                for x in h["sub"]:
+                    subs.append(step(f, x, at) + "</li>")
+                    at = str(x.get("node"))
+                inner = f'<ol>{"".join(subs)}</ol>'
+            rows.append(step(f, h, prev) + inner + "</li>")
+            prev = str(h.get("node"))
+        when = (f'<span class="pk-em-lmeta">{_e(t["inStates"])}: {_e(", ".join(states.get(x, x) for x in f["in"]))}</span>'
+                if f.get("in") else "")
+        head = _e(f.get("label") or f["id"]) if f.get("integ") else f"{_e(f.get('kind') or '')}: {_e(f.get('label') or f['id'])}"
+        return (f'<li data-em-flow="{_e(f["id"])}"><strong>{head}</strong>'
+                + (f' <span class="pk-em-lsub">{_e(f["summary"])}</span>' if f.get("summary") else "")
+                + when + f'<ol>{"".join(rows)}</ol></li>')
+    plain = [f for f in pm["flows"] if not f.get("integ")]
+    integ = [f for f in pm["flows"] if f.get("integ")]
+    parts = []
+    for words, group in ((t["flows"], plain), (t["integrations"], integ)):
+        if group:
+            parts.append(f'<p class="pk-em-lhead">{_e(words)} ({len(group)})</p>'
+                         f'<ul class="pk-em-lflows">{"".join(flow(f) for f in group)}</ul>')
+    return f'<div class="pk-em-list">{"".join(parts) or "<p>" + _e(t["noFlows"]) + "</p>"}</div>'
+
+
+def estatemap_sequence(model: Mapping[str, Any], *, src_prov: SrcProv | None = None, ident: str = "pk-estate-seq",
+                       map_href: str | None = None, fill: bool = False) -> str:
+    """The flows and integrations of an estate map, each drawn as a sequence,
+    as a ``<figure class="pk-estate pk-em-seqfig">``.
+
+    It takes the same model as `estatemap` (prepared and checked the same
+    way) and needs nothing more in it. The reader picks a point in time and
+    a flow or integration (listed as the map lists them); the flow is drawn
+    with a column for each box on its path, in the order the path first
+    reaches it, and an arrow for each step, numbered and labelled as the map
+    labels it, drawn by how we know it, with its detail, how it was seen and
+    the evidence meter. A step with steps inside opens into them. A flow, or
+    a box on its path, that does not exist at the point in time chosen is
+    drawn as such. The first such figure on a page keeps the point in time
+    and the flow in the page's address (``#s=…&f=…``) and opens at what it
+    names.
+
+    ``map_href`` is the address of the estate map page made from the same
+    model (relative, or http or https; no ``#``): each column and step then
+    links to its box on the map, with the flow drawn and its path opened
+    (``#s=…&f=…&n=…``). Without it, no link is drawn. ``fill`` opens the
+    figure filling the window. With scripting off every flow's steps show as
+    lists; on paper and on a phone the chosen flow shows as a list of its
+    steps."""
+    pm = _prepared(model, src_prov)
+    base = _link_base(map_href, "map_href")
+    t = pm["text"]
+    sm = _sequence_model(pm)
+    cap = (f'<figcaption class="pk-em-cap"><strong>{_e(pm.get("title") or "")}</strong>'
+           f' <span>{_e(t["seqTitle"])}</span>'
+           + (f' <span class="pk-em-asof">{_e(pm["asof"])}</span>' if pm.get("asof") else "") + "</figcaption>")
+    data = f'<script type="application/json" class="pk-es-data">{_json(sm)}</script>'
+    attrs = (' data-pk-fill="on"' if fill else "") + (f' data-em-map="{_e(base)}"' if base else "")
+    label = _e(f'{pm["title"]}: {t["seqTitle"]}' if pm.get("title") else t["seqTitle"])
+    return (f'<figure class="pk-estate pk-em-seqfig" id="{_e(ident)}" aria-label="{label}" data-pk-copy="off" '
+            f'data-pk-motion="off" data-pk-link="off"{attrs}>{cap}{_sequence_outline(pm, sm, base)}{data}</figure>')
+
+
+def estatemap_sequence_page(model: Mapping[str, Any], *, src_prov: SrcProv | None = None,
+                            map_href: str | None = None, **page_args: Any) -> str:
+    """A whole page of `estatemap_sequence`, opening filling the window as
+    `estatemap_page` does. The title defaults to the model's title and the
+    page's own words (``text["seqTitle"]``)."""
+    from . import page
+    words = _merge_text(model.get("text"), DEFAULT_TEXT)["seqTitle"]
+    page_args.setdefault("description", str(model.get("lede") or ""))
+    title = page_args.pop("title", None) or (f"{model['title']}: {words}" if model.get("title") else words)
+    return page(str(title), body=estatemap_sequence(model, src_prov=src_prov, map_href=map_href, fill=True),
+                prose=False, **page_args)

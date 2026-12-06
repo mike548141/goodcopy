@@ -299,6 +299,30 @@ to add a feature, are in `docs/optional-features.md`.
   the content's width with the same control. With scripting off, on paper,
   or on a phone, every box and flow shows as nested lists under the figure.
 
+  `estatemap_sequence_page(model, map_href=…)` draws the same model's flows
+  and integrations on a page of their own, one at a time, as a sequence: a
+  column for each box on the path, in the order the path first reaches it,
+  with the place it sits in; an arrow for each step, numbered and labelled
+  as the map labels it, drawn by how we know it (as the map's legend), with
+  its detail, how it was seen and the evidence meter; then the same steps as
+  a list. The reader picks a point in time and a flow (listed as the map
+  lists them); a flow that does not exist then, or a box on its path that
+  does not, is drawn as such, and a step with steps inside opens into them.
+  The column heads stay in view as the steps scroll. It needs nothing more
+  in the model, and carries only the boxes, sources and changes the steps
+  name. The address keeps the point in time and flow (`#s=…&f=…`) and the
+  page opens at what it names. The two pages link both ways when each is
+  told where the other is: with `map_href`, each column and step links to
+  its box on the map, which opens with the flow drawn, its path opened and
+  marked and the box's detail shown (`#s=…&f=…&n=…`, at a point in time
+  when both exist); with `estatemap(…, sequence_href=…)` or
+  `estatemap_page(…, sequence_href=…)`, the map's flow list and a flow's
+  panel link to that flow's sequence. Either address is relative, or http
+  or https, with no `#`; without one, no link is drawn. With scripting off
+  every flow's steps show as lists (linked to the map); on a phone and on
+  paper, the chosen flow shows as its steps listed. `estatemap_sequence()`
+  gives the figure alone for a page's content.
+
   The model is plain dicts: `title`, `lede`, optional `asof` (no as-of line
   without one), `states`, `envs`, `layers` (`within` folds one layer inside
   another), `geos`, `hosts`, `places` (each with `layers`, `zones`,
@@ -335,7 +359,8 @@ to add a feature, are in `docs/optional-features.md`.
   provenance id or `who_runs` entry that names what is not there, and
   returns the software cited with no lifecycle entry. `examples/estate.py`
   builds an invented estate with every part in use, large on purpose (a
-  dozen columns, boxes nested four deep, about sixty flows).
+  dozen columns, boxes nested four deep, about sixty flows), and its page of
+  sequences beside it, each linked to the other.
 - **Macrons**: UTF-8 declared first, text stored composed (NFC), `lang`
   attributes on the page and on the te reo name.
 - **Print**: everything open, every part, black on white, link addresses shown.
