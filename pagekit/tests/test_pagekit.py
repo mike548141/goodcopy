@@ -915,11 +915,83 @@ def test_prepare_turns_integrations_into_flows_with_one_source_entry_each():
     feed = next(f for f in pm["flows"] if f["id"] == "int:feed")
     assert feed["integ"] is True and feed["kind"] == DEFAULT_TEXT["integrationKind"]
     assert [h["node"] for h in feed["hops"]] == ["shop", "shop-api", "west/agent"]
-    assert feed["hops"][1]["label"] == "Shop API", "a via hop is labelled with its box's own label"
+    assert feed["hops"][1]["label"] == "Through: Shop API", "a via hop is labelled with its box's own label"
+    assert feed["hops"][2]["detail"] == "stock levels", "the last hop carries what the integration moves"
     assert "stock levels" in feed["summary"]
     back = next(f for f in pm["flows"] if f["id"] == "int:back")
     assert feed["hops"][0]["prov"] == back["hops"][0]["prov"] == ["int-source-1"], "one entry per distinct source"
     assert pm["provenance"]["int-source-1"] == {"title": "Interface list", "ev": "records", "when": "2030-01"}
+
+
+def test_a_per_place_box_inside_an_environment_goes_to_that_environment_in_each_place():
+    section = {"id": "east-prod", "kind": "env", "env": "prod", "label": "Production",
+               "children": [{"id": "agent", "label": "Agent", "perPlace": {"east": {}, "west": {"sub": "west copy"},
+                                                                           "north": {}}}]}
+    model = _estate(places=[
+        {"id": "east", "layers": {"host": [section]}},
+        {"id": "west", "layers": {"host": [{"id": "west-prod", "kind": "env", "env": "prod", "children": [{"id": "db"}]}]}},
+        {"id": "north", "layers": {"host": [{"id": "north-test", "kind": "env", "env": "test", "children": [{"id": "t"}]}]}},
+    ], flows=[], integrations=[])
+    pm = kit.prepare_estate(model)
+    host = {p["id"]: p["children"][0]["children"] for p in pm["places"]}
+    assert [(s["id"], [b["id"] for b in s["children"]]) for s in host["east"]] == [("east-prod", ["east/agent"])]
+    assert [(s["id"], [b["id"] for b in s["children"]]) for s in host["west"]] == [("west-prod", ["db", "west/agent"])], \
+        "into the place's own section for that environment"
+    assert host["west"][0]["children"][1]["sub"] == "west copy"
+    assert [(s["id"], s["env"], [b["id"] for b in s["children"]]) for s in host["north"]] == [
+        ("north-test", "test", ["t"]), ("north/east-prod", "prod", ["north/agent"])], "a section is made where there is none"
+    assert host["north"][1]["label"] == "Production"
+
+
+def test_an_integration_whose_end_is_not_drawn_is_left_out_and_reported(capsys):
+    model = _estate()
+    model["integrations"].append({"id": "far", "label": "To a partner", "from": {"node": "shop"}, "to": {"node": "partner"}})
+    model["integrations"].append({"id": "loose", "label": "Unplaced", "from": {"name": "A register row"}, "to": {"node": "shop"}})
+    pm = kit.prepare_estate(model)
+    assert [f["id"] for f in pm["flows"] if f.get("integ")] == ["int:feed", "int:back"]
+    assert pm["skipped"] == [{"id": "far", "why": "no box for its end: to partner"},
+                             {"id": "loose", "why": "no box for its end: from not given"}]
+    assert kit.check_estate(model) == ["os-z"], "left out, not refused"
+    kit.estatemap(model)
+    err = capsys.readouterr().err
+    assert "integration far not drawn: no box for its end: to partner" in err
+    assert "integration loose not drawn" in err
+
+
+def test_an_integration_drops_a_via_that_is_one_of_its_ends_and_can_label_vias_plainly():
+    model = _estate(text={"integThrough": ""})
+    model["integrations"][0]["via"] = ["shop", "shop-api", "west/agent", "shop-api"]
+    model["integrations"][0].update(how="a nightly file", when="each night")
+    feed = next(f for f in kit.prepare_estate(model)["flows"] if f["id"] == "int:feed")
+    assert [h["node"] for h in feed["hops"]] == ["shop", "shop-api", "west/agent"]
+    assert feed["hops"][1]["label"] == "Shop API"
+    assert feed["hops"][2]["detail"] == "stock levels; a nightly file; each night"
+    model["integrations"][0]["to"]["detail"] = "Lands in the agent's inbox"
+    feed = next(f for f in kit.prepare_estate(model)["flows"] if f["id"] == "int:feed")
+    assert feed["hops"][2]["detail"] == "Lands in the agent's inbox", "an end's own detail wins"
+
+
+def test_the_lists_carry_open_questions_and_how_a_step_was_seen():
+    model = _estate()
+    model["places"][0]["layers"]["app"][0]["open_q"] = ["Which supplier hosts it."]
+    model["flows"][0]["hops"][0]["seen"] = "Its address answered a scan"
+    lists = kit.estatemap(model).split('<div class="pk-em-list">')[1]
+    assert "To confirm: Which supplier hosts it." in lists
+    assert "(Seen: Its address answered a scan)" in lists
+
+
+def test_every_icon_the_sample_names_has_a_drawing_of_its_own():
+    sys.path.insert(0, str(ROOT / "examples"))
+    try:
+        import estate
+    finally:
+        sys.path.pop(0)
+    script = (ROOT / "src/pagekit/kit.js").read_text(encoding="utf-8")
+    table = script[script.index("var EM_ICONS = {"):script.index("};", script.index("var EM_ICONS = {"))]
+    drawn = set(re.findall(r"^\s+([a-z]+): '", table, re.M)) | set(re.findall(r"EM_ICONS\.([a-z]+) =", script))
+    named = {b.get("icon") for b in _boxes_of(kit.prepare_estate(estate.MODEL)) if b.get("icon")}
+    assert {"ns", "engine", "people", "group"} <= named
+    assert named <= drawn, sorted(named - drawn)
 
 
 def test_prepare_stamps_provenance_from_sources_and_attaches_who_runs():

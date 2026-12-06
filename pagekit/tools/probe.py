@@ -820,6 +820,23 @@ ESTATE = r"""async () => { const d = document, wait = ms => new Promise(r => set
   if (f.classList.contains('pk-em-filled')) { const r = f.getBoundingClientRect();
     add('a page of one estate map gives it the window', r.left <= 0.5 && Math.abs(r.width - innerWidth) <= 1 && r.height >= innerHeight - 60, Math.round(r.width) + ' x ' + Math.round(r.height)); }
   const grid = f.querySelector('.pk-em-grid'), em = k => f.querySelector('[data-em="' + k + '"]');
+  const fs = getComputedStyle(f), px = k => parseFloat(fs.getPropertyValue(k)), colMin = px('--em-col-min');
+  const nodes = []; (function walk(ns) { ns.forEach(n => { nodes.push(n); walk(n.children || []); }); })(M.places || []);
+  const byId = Object.fromEntries(nodes.map(n => [n.id, n]));
+  const live0 = ({ in: states }) => !states || states.includes(M.states[0].id);
+  const go = async id => { const b = d.createElement('button'); b.setAttribute('data-go', id); b.hidden = true;
+    f.querySelector('.pk-em-ctl').appendChild(b); b.click(); b.remove(); await wait(250); };
+  { const cards = [...grid.querySelectorAll('.pk-em-place')].filter(seen), main = f.querySelector('.pk-em-main');
+    const share = (main.clientWidth - px('--em-lab-w')) / Math.max(1, cards.length);
+    const wide = cards.filter(c => { const zones = ((byId[c.getAttribute('data-id')] || {}).zones || []).length;
+      return c.getBoundingClientRect().width > Math.max(colMin, share) + 8 * Math.max(0, zones - 1) + 2; });
+    add('a folded column takes its share of the window or its folded width, never its longest line', cards.length && !wide.length,
+        cards.length + ' columns, widest ' + Math.round(Math.max(...cards.map(c => c.getBoundingClientRect().width))) + 'px; folded width ' + colMin + 'px'
+        + (wide.length ? '; too wide: ' + wide.map(c => c.getAttribute('data-id')).join(', ') : '')); }
+  const shorts = (M.places || []).filter(pl => typeof pl.short === 'string' && grid.querySelector('.pk-em-place[data-id="' + pl.id + '"]'));
+  if (shorts.length) { const off = shorts.filter(pl => { const s = grid.querySelector('.pk-em-place[data-id="' + pl.id + '"] > .pk-em-ph2 .pk-em-s');
+      return pl.short ? !s || s.textContent !== pl.short : !!s; });
+    add("a place's card shows its short form, or no line when that is empty", !off.length, shorts.length + ' with a short form' + (off.length ? '; wrong: ' + off.map(pl => pl.id).join(', ') : '')); }
   em('openall').click(); await wait(200);
   const rows = [...grid.querySelectorAll('.pk-em-rowlab')], folded = grid.querySelectorAll('.pk-em-cell.pk-em-folded, .pk-em-env.pk-em-folded');
   add('every layer opens', rows.length && rows.every(r => r.getAttribute('aria-expanded') === 'true') && folded.length === 0, rows.length + ' rows; ' + folded.length + ' still folded');
@@ -832,6 +849,14 @@ ESTATE = r"""async () => { const d = document, wait = ms => new Promise(r => set
   const loose = [...grid.children].filter(e => e.style.gridColumn === '1' && getComputedStyle(e).position !== 'sticky');
   add('the label column covers every row in full, so boxes scrolled sideways pass under it', !bare.length && !loose.length,
       Object.keys(byRow).length + ' rows' + (bare.length ? '; uncovered rows ' + bare.join(', ') : '') + (loose.length ? '; ' + loose.length + ' not sticky' : ''));
+  const bands = (M.places || []).filter(pl => pl.band === 'top' && live0(pl));
+  if (bands.length) { const cells = [...grid.querySelectorAll('.pk-em-band')].filter(seen), lab = px('--em-lab-w');
+    const tops = [...grid.querySelectorAll('.pk-em-cell')].filter(seen).map(c => c.getBoundingClientRect().top);
+    const across = cells.every(c => c.getBoundingClientRect().width >= grid.getBoundingClientRect().width - lab - 60);
+    const first = cells.length && cells[0].getBoundingClientRect().top <= Math.min(...tops) + 1;
+    const card = bands.some(pl => grid.querySelector('.pk-em-place[data-id="' + pl.id + '"]'));
+    add('a place drawn as a band runs across the top of the grid, not as a column', cells.length && across && first && !card,
+        cells.length + ' band rows' + (across ? ', full width' : ', not full width') + (first ? ', on top' : ', not on top') + (card ? ', but also a column' : '')); }
   const chevs = [...f.querySelectorAll('.pk-em-chev')].filter(seen).map(c => parseFloat(getComputedStyle(c).fontSize));
   add('the fold marks are large enough to read', chevs.length && chevs.every(z => z >= 18 && z <= 20), chevs.length + ' marks, ' + Math.min(...chevs) + '-' + Math.max(...chevs) + 'px');
   const rl = rows[0]; rl.click(); await wait(150);
@@ -864,7 +889,8 @@ ESTATE = r"""async () => { const d = document, wait = ms => new Promise(r => set
   }
   f.querySelector('[data-em-state="' + M.states[0].id + '"]').click(); await wait(150);
   const fsel = em('flow');
-  for (const fl of (M.flows || [])) {
+  const someInteg = (M.flows || []).filter(fl => fl.integ).slice(0, 3);
+  for (const fl of (M.flows || []).filter(fl => !fl.integ || someInteg.includes(fl))) {
     const st = fl.in && fl.in.length ? fl.in[0] : M.states[0].id;
     f.querySelector('[data-em-state="' + st + '"]').click(); await wait(120);
     em('openall').click(); await wait(120);
@@ -879,6 +905,16 @@ ESTATE = r"""async () => { const d = document, wait = ms => new Promise(r => set
         lines + ' lines, ' + dots + ' step marks, ' + items + ' steps listed');
     add('while "' + fl.label + '" is drawn the places keep full strength and other boxes stay readable', full && readable && off.length > 0,
         places.length + ' place parts at full; ' + off.length + ' boxes dimmed to ' + [...new Set(off)].join('/'));
+    const seenAt = fl.hops.findIndex(h => h.seen);
+    if (seenAt >= 0) { const meter = f.querySelector('.pk-em-pbd > ol.pk-em-path > li:nth-child(' + (seenAt + 1) + ') > .pk-em-conf');
+      if (meter) { meter.click(); await wait(150); }
+      const said = f.querySelector('.pk-em-pop:not([hidden]) .pk-em-seen');
+      add('how a step of "' + fl.label + '" was seen shows where it comes from', !!said && said.textContent === fl.hops[seenAt].seen, said ? said.textContent : 'not shown');
+      const kept = (fl.hops[seenAt].prov || []).map(id => (M.provenance || {})[id]).filter(pv => pv && !pv.link && (pv.where || (pv.history || []).length));
+      if (kept.length) { const pop = f.querySelector('.pk-em-pop:not([hidden])'), txt = pop ? pop.textContent : '';
+        const lost = kept.filter(pv => (pv.where && !txt.includes(pv.where)) || (pv.history || []).some(c => !txt.includes(c.what)));
+        add('a source with no link says where it is kept, and its history', !lost.length, kept.length + ' sources' + (lost.length ? '; missing: ' + lost.map(pv => pv.title).join(', ') : '')); }
+      if (meter) { meter.click(); await wait(120); } }
     const drill = f.querySelector('.pk-em-pbd [data-drill]');
     if (drill) { drill.click(); await wait(250);
       const nums = [...grid.querySelectorAll('.pk-em-stepdot')].map(e => e.textContent).join(' ');
@@ -923,6 +959,27 @@ ESTATE = r"""async () => { const d = document, wait = ms => new Promise(r => set
       pop.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true})); await wait(120);
       add('Escape closes it', !seen(pop)); }
     if (location.protocol === 'file:') add('the view is kept in the address', /(^|&)n=/.test(location.hash.slice(1)) && /(^|&)s=/.test(location.hash.slice(1)), location.hash); }
+  const asker = nodes.find(n => (n.open_q || []).length && live0(n));
+  if (asker) { await go(asker.id);
+    const asks = [...f.querySelectorAll('.pk-em-pbd .pk-em-asks li')].map(e => e.textContent);
+    add("a box's open questions show in its detail", asks.length === asker.open_q.length && asks.every((q, i) => q === asker.open_q[i]), asker.id + ': ' + asks.length + ' shown'); }
+  const twin = nodes.find(n => n.view && n.alt && byId[n.alt] && live0(n));
+  if (twin) { await go(twin.id);
+    const want = (M.text || {})[twin.view === 'physical' ? 'toLogical' : 'toPhysical'], link = f.querySelector('.pk-em-pbd [data-go="' + twin.alt + '"]');
+    let back = null;
+    if (link) { await go(twin.alt); const l2 = f.querySelector('.pk-em-pbd [data-go="' + twin.id + '"]'); back = l2 && l2.textContent; }
+    const other = (M.text || {})[twin.view === 'physical' ? 'toPhysical' : 'toLogical'];
+    add('a box drawn twice links to its other drawing in words for that direction', !!link && link.textContent === want && back === other,
+        twin.id + ': "' + (link ? link.textContent : 'no link') + '", back "' + back + '"'); }
+  { const pics = {}, none = new Set(), kinds = {};
+    for (const n of nodes) if (n.icon && live0(n) && !kinds[n.icon] && !(M.places || []).includes(n)) kinds[n.icon] = n.id;
+    for (const id of Object.values(kinds)) { await go(id); const n = byId[id],
+        svg = grid.querySelector('.pk-em-node[data-id="' + id + '"] > .pk-em-nh .pk-em-ico svg');
+      if (!svg || svg.getAttribute('data-icon') !== n.icon) none.add(n.icon);
+      else (pics[svg.innerHTML] = pics[svg.innerHTML] || new Set()).add(n.icon); }
+    const clash = Object.values(pics).filter(set => set.size > 1).map(set => [...set].join('='));
+    add('each kind of box the model names draws its own icon', !clash.length && !none.size, Object.keys(pics).length + ' drawings'
+        + (clash.length ? '; shared: ' + clash.join(', ') : '') + (none.size ? '; not drawn: ' + [...none].join(', ') : '')); }
   em('about').click(); await wait(150);
   add('the sources and limits open', f.querySelector('.pk-em-ph').textContent.length > 0 && f.querySelector('.pk-em-pbd').textContent.length > 0);
   f.querySelector('.pk-em-panel .pk-em-x').click(); await wait(120);

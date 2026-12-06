@@ -2199,7 +2199,9 @@ var EM_ICONS = {
   pipe: '<path d="M3 8.2h15.4l-3.2-3.2M21 15.8H5.6l3.2 3.2"/>',
   mon: '<path d="M3.6 17.2a8.4 8.4 0 0 1 16.8 0"/><path d="M12 17.2l4.4-5.4"/><path d="M3 20.4h18"/>',
   mail: '<rect x="2.6" y="5.2" width="18.8" height="13.6" rx="1.2"/><path d="M2.8 6.4l9.2 6.8 9.2-6.8"/>',
-  group: '<path d="M2.8 6.2h6.6l2.2 2.4h9.6v10.8H2.8z"/>'
+  group: '<path d="M2.8 6.2h6.6l2.2 2.4h9.6v10.8H2.8z"/>',
+  ns: '<rect x="3" y="3" width="18" height="18" rx="2.4" stroke-dasharray="3.4 2.6"/><rect x="8.4" y="8.4" width="7.2" height="7.2" rx="1"/>',
+  engine: '<rect x="3" y="3" width="18" height="18" rx="1.8"/><path d="M3 9h18M3 15h18M9.4 3v18"/>'
 };
 EM_ICONS.site = EM_ICONS.place;
 EM_ICONS.host = EM_ICONS.server;
@@ -2230,6 +2232,8 @@ function emTF(b) { return b ? "true" : "false"; }
 function emChev() { return emMk("span", "pk-em-chev", { "aria-hidden": "true" }); }
 function emIcon(name) {
   var s = emMk("@svg", null, { viewBox: "0 0 24 24", "aria-hidden": "true", focusable: "false" });
+  // An icon the kit has no drawing for falls back to a group's, and says so.
+  s.setAttribute("data-icon", EM_ICONS[name] ? name : "group");
   s.innerHTML = EM_ICONS[name] || EM_ICONS.group;
   return s;
 }
@@ -2493,14 +2497,14 @@ function emEnvEl(E, x, p) {
   return emMk("section", "pk-em-env" + (open ? "" : " pk-em-folded") + zg, { "data-env": x.env, "--c": env.colour },
     [emSectHead(E, x, open, x.label || env.label), body]);
 }
-function emCellEl(E, ln, p) {
+function emCellEl(E, ln, p, words) {
   var open = emOpen(E, ln) || !!(E.v.query && ln.holds), zg = emZoned(p) ? " pk-em-zg" : "", cls = ["pk-em-cell"];
   if (!open) cls.push("pk-em-folded");
   if (p.planned) cls.push("pk-em-planned");
   if (zg) cls.push("pk-em-zg");
   emRunClass(E, ln, cls);
   var body = emMk("div", "pk-em-sb" + zg);
-  var cell = emMk("div", cls.join(" "), { "data-cell": ln.id }, [emSectHead(E, ln, open, emLayerWords(E, ln)), emOwnerLine(E, ln), body]);
+  var cell = emMk("div", cls.join(" "), { "data-cell": ln.id }, [emSectHead(E, ln, open, words || emLayerWords(E, ln)), emOwnerLine(E, ln), body]);
   if (!open) return cell;
   var loose = [];
   emKids(ln).forEach(function (x) {
@@ -2513,6 +2517,9 @@ function emCellEl(E, ln, p) {
   if (!body.firstChild) body.appendChild(emMk("div", "pk-em-empty", { text: emWord(E, "nothingHere") }));
   return cell;
 }
+/* The line under a place's name: its short form where it has one (an empty
+ * short means none), else its sub-line; the sub-line leads its detail. */
+function emPlaceLine(p) { return Object.prototype.hasOwnProperty.call(p, "short") ? p.short : p.sub; }
 function emPlaceEl(E, p) {
   var delta = emDelta(E, p), ground = emKids(p).filter(function (c) { return c.ground && emVisible(E, c); });
   var open = ground.length > 0 && emOpen(E, p), cls = ["pk-em-place"];
@@ -2525,7 +2532,7 @@ function emPlaceEl(E, p) {
       "aria-label": emWord(E, open ? "foldBox" : "openBox") + " " + p.label }, [emChev()]) : null,
     emMk("span", "pk-em-ico", null, [emIcon(p.icon || "place")]),
     emMk("span", "pk-em-txt", null, [emMk("span", "pk-em-pt", null, [emTagEls(E, p, delta), p.label]),
-      p.sub ? emMk("span", "pk-em-s", { text: p.sub }) : null, emOwnerLine(E, p)]),
+      emPlaceLine(p) ? emMk("span", "pk-em-s", { text: emPlaceLine(p) }) : null, emOwnerLine(E, p)]),
     emInfo(E, p)]);
   var card = emMk("div", cls.join(" "), { "data-id": p.id }, [head]);
   if (open) card.appendChild(emMk("div", "pk-em-kids", null, ground.map(function (c) { return emBoxEl(E, c); })));
@@ -2545,27 +2552,33 @@ function emHolds(E, n) {
 function emPlaceShown(E, p) {
   return emVisible(E, p) && emKids(p).some(function (k) { return k.kind === "layer" && emHolds(E, k); });
 }
+/* A place marked band "top" (who uses the estate, say) takes no column: each
+ * of its layers is a row of its own across the top of the grid. */
+function emBand(p) { return p.band === "top"; }
 function emColWide(E, p) {
   return emKids(p).some(function (c) {
     if (!emVisible(E, c)) return false;
     return c.ground ? emOpen(E, p) : emOpen(E, c) || !!(E.v.query && c.holds);
   });
 }
+/* One track of a place's column. A folded place split into zones shares one
+ * folded column's width and share of the spare room between its zones. */
 function emTrack(wide, parts) {
-  var least = wide ? (parts > 1 ? "--em-zone-w" : "--em-col-w") : "--em-col-min", lo = "var(" + least + ")";
-  if (parts > 1 && !wide) lo = "calc(" + lo + " / " + parts + ")";
-  return "minmax(" + lo + ", " + (wide && parts === 1 ? 1.5 : 1) + "fr)";
+  var least = wide ? (parts > 1 ? "--em-zone-w" : "--em-col-w") : "--em-col-min", lo = "var(" + least + ")", share = 1;
+  if (parts > 1 && !wide) { lo = "calc(" + lo + " / " + parts + ")"; share = +(1 / parts).toFixed(4); }
+  else if (wide && parts === 1) share = 1.5;
+  return "minmax(" + lo + ", " + share + "fr)";
 }
 function emColumns(E) {
   var cols = [], spans = [], geoOf = {}, tracks = [], at = [], next = 2;
   E.D.geos.forEach(function (g) {
     var here = [];
-    (g.places || []).forEach(function (id) { var p = E.places[id]; if (p && emPlaceShown(E, p)) here.push(p); });
+    (g.places || []).forEach(function (id) { var p = E.places[id]; if (p && !emBand(p) && emPlaceShown(E, p)) here.push(p); });
     if (!here.length) return;
     spans.push({ geo: g, first: cols.length, count: here.length });
     here.forEach(function (p) { geoOf[p.id] = g.id; cols.push(p); });
   });
-  E.D.places.forEach(function (p) { if (!geoOf[p.id] && emPlaceShown(E, p)) cols.push(p); });
+  E.D.places.forEach(function (p) { if (!geoOf[p.id] && !emBand(p) && emPlaceShown(E, p)) cols.push(p); });
   cols.forEach(function (p) {
     var parts = Math.max(1, (p.zones || []).length), wide = emColWide(E, p);
     at.push({ start: next, end: next + parts });
@@ -2597,7 +2610,16 @@ function emRowLabel(E, lay, cells) {
  * label still gets a cover in the label column, so boxes scrolled sideways
  * pass under it. */
 function emRowsOf(E, plan) {
-  var v = E.v, cols = plan.cols, out = [];
+  var v = E.v, cols = plan.cols, out = [], across = "2 / " + (plan.tracks.length ? "-1" : "3");
+  E.D.places.forEach(function (p) {
+    if (!emBand(p) || !emPlaceShown(E, p)) return;
+    emKids(p).forEach(function (ln) {
+      if (ln.kind !== "layer" || !emVisible(E, ln) || !emHolds(E, ln)) return;
+      var cell = emCellEl(E, ln, p, p.sub || p.label);
+      cell.classList.add("pk-em-band");
+      out.push({ label: emRowLabel(E, E.layers[ln.layer] || { id: ln.layer, label: emLayerWords(E, ln) }, [ln]), cells: [{ el: cell, col: across }] });
+    });
+  });
   for (var li = E.D.layers.length - 1; li >= 0; li -= 1) {
     var lay = E.D.layers[li];
     if (lay.within) continue;
@@ -2878,9 +2900,9 @@ function emPickFlow(E, id) {
 /* ── how we know: a three-bar meter, and the popover it opens ── */
 function emEvWord(E, ev) { return (E.T.evidence || {})[ev || "records"] || ev || ""; }
 function emBars() { return [emMk("i"), emMk("i"), emMk("i")]; }
-function emMeter(E, ev, ids, node) {
+function emMeter(E, ev, ids, node, seen) {
   var slot = E.meters.length, lead = null, hint = emEvWord(E, ev);
-  E.meters.push({ ev: ev, ids: ids || [], node: node });
+  E.meters.push({ ev: ev, ids: ids || [], node: node, seen: seen || "" });
   (ids || []).forEach(function (id) { if (!lead && E.prov[id]) lead = E.prov[id]; });
   if (lead) hint += " · " + (lead.when ? emDay(E, lead.when) + " · " : "") + (lead.title || "");
   return emBtn("pk-em-conf pk-em-l" + (EM_EVIDENCE[ev] || 0),
@@ -2897,6 +2919,7 @@ function emLogFor(E, id) {
   E.log.forEach(function (entry) { if (entry.ids && entry.ids.indexOf(id) !== -1) out.push(entry); });
   return out;
 }
+function emInitial(s) { s = String(s || ""); return s.charAt(0).toUpperCase() + s.slice(1); }
 function emClamp(x, lo, hi) { return Math.max(lo, Math.min(hi, x)); }
 function emPopOpen(E, btn) {
   var m = E.meters[+btn.getAttribute("data-pop").slice(1)], again = !E.pop.hidden && E.popFrom === btn;
@@ -2904,15 +2927,18 @@ function emPopOpen(E, btn) {
   if (!m || again) return;
   var shut = emBtn("pk-em-x", { "data-popclose": "1", "aria-label": emWord(E, "close"), text: "×" });
   var kids = [shut,
-    emMk("p", "pk-em-poph", null, [emMk("span", "pk-em-conf pk-em-l" + (EM_EVIDENCE[m.ev] || 0), { "aria-hidden": "true" }, emBars()), emEvWord(E, m.ev)]),
-    emMk("p", "pk-em-m", { text: (E.T.evidenceMeaning || {})[m.ev || "records"] || "" })];
+    emMk("p", "pk-em-poph", null, [emMk("span", "pk-em-conf pk-em-l" + (EM_EVIDENCE[m.ev] || 0), { "aria-hidden": "true" }, emBars()), emInitial(emEvWord(E, m.ev))]),
+    emMk("p", "pk-em-m", { text: (E.T.evidenceMeaning || {})[m.ev || "records"] || "" }),
+    m.seen ? emMk("p", "pk-em-seen", { text: m.seen }) : null];
   m.ids.forEach(function (id) {
     var p = E.prov[id];
     if (!p) return;
     var when = p.when ? emWord(E, "collected") + " " + emDay(E, p.when) + (p.by ? " · " + p.by : "") : p.by || "";
     var where = p.link ? emMk("span", null, null, [emOutLink(p.link, E.T.openSource)])
+      : p.where ? emMk("span", null, { text: p.where })
       : p.ev !== "inferred" ? emMk("span", null, { text: emWord(E, "notPublished") }) : null;
-    kids.push(emMk("div", "pk-em-ps", null, [emMk("b", null, { text: p.title || id }), when ? emMk("span", null, { text: when }) : null, where]));
+    var past = (p.history || []).length ? emMk("ul", null, null, p.history.map(function (c) { return emMk("li", null, { text: emDay(E, c.when) + ": " + c.what }); })) : null;
+    kids.push(emMk("div", "pk-em-ps", null, [emMk("b", null, { text: p.title || id }), when ? emMk("span", null, { text: when }) : null, where, past]));
   });
   var log = m.node ? emLogFor(E, m.node) : [];
   if (log.length) kids.push(emMk("div", "pk-em-ps", null, [emMk("b", null, { text: emWord(E, "changeHistory") }),
@@ -3002,6 +3028,13 @@ function emInsideRow(E, k) {
   var mark = t.band === "none" ? null : emMk("span", "pk-em-info pk-em-sm pk-em-" + t.band, { title: words, "aria-label": words, role: "img", text: "i" });
   return emMk("tr", null, null, [emMk("td", null, null, first), emMk("td", "pk-em-mk", null, [mark])]);
 }
+/* A box drawn twice, once where it runs and once where it is used
+ * (view "physical" and "logical", either side may say), links to its other
+ * drawing in words for that direction; otherwise as the same thing, elsewhere. */
+function emAltWords(E, n, other) {
+  var opp = { physical: "logical", logical: "physical" }, view = n.view || opp[(other || {}).view] || "";
+  return view === "physical" ? E.T.toLogical || "" : view === "logical" ? E.T.toPhysical || "" : "";
+}
 function emBoxPane(E, id, quiet) {
   var n = E.byId[id], T = E.T;
   if (!n) return;
@@ -3039,18 +3072,22 @@ function emBoxPane(E, id, quiet) {
   if (n.facts && n.facts.length) out.push(emSubhead(T.detail), emMk("table", null, null, n.facts.map(function (f) {
     return emMk("tr", null, null, [emMk("th", null, { text: f[0] }), emMk("td", null, { text: f[1] })]);
   })));
-  if (E.alt[n.id]) out.push(emLabelled(T.alsoDrawn, emGoBtn(E, E.alt[n.id])));
+  if (E.alt[n.id]) {
+    var turn = emAltWords(E, n, E.byId[E.alt[n.id]]);
+    out.push(turn ? emMk("p", null, null, [emBtn("pk-em-nl", { "data-go": E.alt[n.id], text: turn })]) : emLabelled(T.alsoDrawn, emGoBtn(E, E.alt[n.id])));
+  }
   if (inside.length) out.push(emSubhead(emWord(E, "inside") + " (" + inside.length + ")"),
     emMk("table", null, null, inside.map(function (k) { return emInsideRow(E, k); })));
   if (n.src && n.src.length) out.push(emSubhead(T.sources), n.src.map(function (s) { return emMk("p", "pk-em-src", { text: s }); }));
   var log = emLogFor(E, n.id);
   if (log.length) out.push(emSubhead(T.changeHistory), emLogBlock(E, log));
+  if (n.open_q && n.open_q.length) out.push(emSubhead(T.toConfirm), emMk("ul", "pk-em-asks", null, n.open_q.map(function (q) { return emMk("li", null, { text: q }); })));
   emPaneFill(E, out);
   if (!quiet) { E.side.querySelector(".pk-em-x").focus(); emHashWrite(E); }
 }
 function emHopBits(E, hop, num) {
   return [emMk("span", "pk-em-num", { text: num }), emBtn("pk-em-nl", { "data-step": hop.node || "", text: hop.label || hop.node || "" }),
-    emMeter(E, hop.ev, hop.prov, hop.node), hop.detail ? emMk("div", "pk-em-d", { text: hop.detail }) : null];
+    emMeter(E, hop.ev, hop.prov, hop.node, hop.seen), hop.detail ? emMk("div", "pk-em-d", { text: hop.detail }) : null];
 }
 function emFlowPane(E, quiet) {
   var f = E.flows[E.v.flow];

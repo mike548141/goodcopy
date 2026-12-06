@@ -112,3 +112,13 @@
   that names what is not there. The `estate-map` feature comes into a page
   only when it holds one; with scripting off, on paper or on a phone every
   box shows as nested lists. `examples/estate.py` builds an invented estate.
+- Estate maps at scale: columns take their share of the window, never the
+  width of their longest line; a place can draw as a band across the top
+  (`band: "top"`) and show a `short` line on its card; a box's `open_q`
+  shows in its detail and the lists, and a hop's `seen` beside its evidence;
+  `view` words the two directions of an `alt` link; `ns` and `engine`
+  icons; a `perPlace` box inside an environment section is copied into that
+  environment in each place; an integration with an end that has no box is
+  left out and reported, a via equal to an end is dropped, vias can be
+  labelled and the last hop carries the integration's detail. The buttons
+  and fields of an estate map keep their own type sizes.

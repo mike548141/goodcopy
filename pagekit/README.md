@@ -309,15 +309,33 @@ to add a feature, are in `docs/optional-features.md`.
   the diagram shows (English defaults otherwise). A box is a dict with
   `id`, `label`, `sub`, `icon`, `children`, `in`, `env`, `zone` or `below`,
   `role`, `fate`, `chg`, `sw`, `facts`, `prov`, `src`, `perPlace`, `alt`,
-  `minor`, `logical`, `planned`, `off`.
+  `view` (`physical` or `logical`, so the `alt` link says "show it where it
+  is used" one way and "show where it runs" the other), `open_q` (questions
+  still to confirm, listed in its detail and in the lists), `minor`,
+  `logical`, `planned`, `off`. A place may carry `short`, the line its card
+  shows (an empty `short` shows none; without one the card shows `sub`), and
+  `band: "top"`, which draws it as a band across the top of the grid, a row
+  per layer it fills, rather than as a column. A flow's hop may carry `seen`,
+  how that step was observed, shown with its evidence meter. A provenance
+  entry may carry `where` (shown when it has no link) and `history`
+  (a list of `{"when", "what"}`).
+  Columns take their share of the window, never the width of their longest
+  line, so a model with many places keeps a dozen in view.
   `prepare_estate(model, src_prov=…)` gives the model as the page draws it
   (copies of a `perPlace` box, nested layers, states inherited from the
   parent, unique ids, integrations as flows, provenance from each box's
-  `src`, `who_runs` attached); `check_estate(model)` raises
-  `EstateModelError` naming every hop, provenance id or `who_runs` entry
-  that names what is not there, and returns the software cited with no
-  lifecycle entry. `examples/estate.py` builds an invented estate with
-  every part in use.
+  `src`, `who_runs` attached); a `perPlace` box inside an environment section
+  is copied into the same environment's section in each place named (made
+  there if the place has none). An integration whose end has no box is left
+  out, listed in the prepared model's `skipped` and reported on stderr when
+  the page is built; a via that is one of its ends is dropped; each via can
+  be labelled (`text.integThrough`, "Through: …"), and the last hop carries
+  the `to` end's `detail`, or else the integration's `data`, `how` and
+  `when`. `check_estate(model)` raises `EstateModelError` naming every hop,
+  provenance id or `who_runs` entry that names what is not there, and
+  returns the software cited with no lifecycle entry. `examples/estate.py`
+  builds an invented estate with every part in use, large on purpose (a
+  dozen columns, boxes nested four deep, about sixty flows).
 - **Macrons**: UTF-8 declared first, text stored composed (NFC), `lang`
   attributes on the page and on the te reo name.
 - **Print**: everything open, every part, black on white, link addresses shown.

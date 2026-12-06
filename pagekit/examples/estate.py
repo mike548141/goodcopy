@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """Build examples/estate.html: an estate map of an invented organisation.
 
-The subject is an invented ferry company's computing: two server rooms of its
-own, a cloud tenancy and two services it subscribes to, across three hosting
-geographies, at three points in time as it moves out of one room. Every name,
-date and figure is invented; product names are of common public software,
-with versions and support dates made up for the sample. The page opens with
-the diagram filling the window. The browser probe drives every control.
+The subject is an invented ferry company's computing: three server rooms of
+its own, two cloud tenancies and the services it subscribes to, across five
+hosting geographies, at three points in time as it moves out of one room, with
+the people who use it as a band across the top. It is large on purpose, so
+the probe drives the map at scale: a dozen columns, boxes nested four deep,
+and about sixty flows and integrations. Every name, date and figure is invented; product
+names are of common public software, with versions and support dates made up
+for the sample. The page opens with the diagram filling the window. The
+browser probe drives every control.
 
     python3 examples/estate.py [-o OUT.html]
 
@@ -21,6 +24,33 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "src"))
 import pagekit  # noqa: E402
+
+#: The services we subscribe to in the second region, each a column of its own.
+SERVICES = {
+    "roster": ("Crew rosters", "Who sails when"),
+    "fuel": ("Fuel cards", "Fuel bought at each port"),
+    "weather": ("Weather feed", "Forecasts for each crossing"),
+    "mail": ("Email", "Mail for every staff member"),
+    "charts": ("Chart updates", "Notices to mariners"),
+    "catering": ("Catering orders", "Food and drink on board"),
+}
+
+#: Everything that talks to something else: each service's app and its
+#: workbook with the booking API, the timetable, monitoring and the rest, as
+#: an invented interface register would list them.
+_ENDS = ["booking-api", "timetable", "monitoring", "checkin", "ticket-app", "files"]
+MANY = [{"id": f"i-{pid}-{k}", "label": f"{SERVICES[pid][0]} to {end.replace('-', ' ')}",
+         "from": {"node": f"{pid}-{'sheet' if k % 2 else 'app'}", "name": SERVICES[pid][0]},
+         "to": {"node": end, "name": end.replace("-", " ").capitalize()},
+         "via": ["fw-1"] if k % 3 == 0 else [], "data": "Records each day", "how": "File" if k % 2 else "Web API",
+         "when": "Daily", "ev": ("records", "measured", "inferred")[k % 3],
+         "source": {"title": "Interface register", "date": "2029-12-01"}}
+        for pid in SERVICES for k, end in enumerate(_ENDS)]
+MANY += [{"id": f"o-{pid}-{k}", "label": f"{end.replace('-', ' ').capitalize()} to {SERVICES[pid][0].lower()}",
+          "from": {"node": end, "name": end.replace("-", " ").capitalize()},
+          "to": {"node": f"{pid}-app", "name": SERVICES[pid][0]}, "data": "Changes as they happen", "how": "Web API",
+          "ev": "records", "source": {"title": "Interface register", "date": "2029-12-01"}}
+         for pid in SERVICES for k, end in enumerate(_ENDS[:3])]
 
 BRAND = {
     "name": "Example Ferries",
@@ -62,19 +92,34 @@ MODEL: dict = {
         {"id": "platform", "label": "Platforms", "desc": "Hypervisors, databases and clusters"},
         {"id": "app", "label": "Applications", "desc": "What staff and customers use"},
         {"id": "iface", "label": "Interfaces", "desc": "Queues and interfaces between applications", "within": "app"},
+        {"id": "people", "label": "Users", "desc": "Passengers, crew, office staff and partners"},
     ],
     "geos": [
         {"id": "harbour", "label": "Harbour city", "places": ["wharf"]},
         {"id": "inland", "label": "Inland town", "places": ["depot"]},
         {"id": "region", "label": "Cloud region", "places": ["tenancy", "ticketing", "maintlog"]},
+        {"id": "island", "label": "Island port", "places": ["island"]},
+        {"id": "region-2", "label": "Second cloud region", "places": ["tenancy-2", *SERVICES]},
     ],
     "hosts": [
         {"id": "own", "label": "Our own rooms", "sub": "We run the rooms", "places": ["wharf", "depot"]},
         {"id": "cloud", "label": "Public cloud provider", "sub": "Tenancy in one region", "places": ["tenancy"]},
         {"id": "vendors", "label": "Service vendors", "sub": "We subscribe", "places": ["ticketing", "maintlog"]},
+        {"id": "hut", "label": "Our own hut", "places": ["island"]},
+        {"id": "cloud-2", "label": "Public cloud provider", "sub": "Recovery tenancy", "places": ["tenancy-2"]},
+        {"id": "vendors-2", "label": "Service vendors", "sub": "We subscribe", "places": list(SERVICES)},
     ],
     "places": [
-        {"id": "wharf", "label": "Wharf server room", "sub": "Main room, beside the terminal", "icon": "site",
+        {"id": "users", "label": "People", "sub": "Passengers, crew, office staff and partners", "icon": "people", "band": "top",
+         "layers": {"people": [
+             box("u-pass", "Passengers", "Book online or at the terminal", "people"),
+             box("u-crew", "Crew", "Rosters and checklists on tablets", "people"),
+             box("u-office", "Office staff", "Laptops in the terminal building", "people"),
+             box("u-partners", "Partners", "Fuel, catering and chart suppliers", "people", children=[
+                 box("u-fuel", "Fuel supplier", "Card files each week", "people"),
+                 box("u-charts", "Chart supplier", "Updates each month", "people")]),
+         ]}},
+        {"id": "wharf", "label": "Wharf server room", "sub": "Main room, beside the terminal", "short": "Beside the terminal", "icon": "site",
          "zones": [{"id": "rack-a", "label": "Rack A"}, {"id": "rack-b", "label": "Rack B"}],
          "ground": [box("wharf-access", "Door access control", "Card readers on both doors", "id", sw=["access-fw"])],
          "layers": {
@@ -83,7 +128,8 @@ MODEL: dict = {
              "net": [box("core-sw", "Core switch", "Pair, stacked", "net", sw=["switch-os"], src=["Network scan, Feb 2030"]),
                      box("fw-1", "Edge firewall", "Pair, active and standby", "fw", sw=["fw-os"], src=["Network scan, Feb 2030"],
                          facts=[["Rules", "Reviewed each quarter"], ["Interfaces", "6"]])],
-             "compute": [box("host-a1", "Host A1", "32 cores, 512 GB", zone="rack-a", sw=["firmware-x"]),
+             "compute": [box("host-a1", "Host A1", "32 cores, 512 GB", zone="rack-a", sw=["firmware-x"], children=[
+                             box("phys/vm-db", "Database server", "Runs on this host", "db", view="physical", alt="vm-db")]),
                          box("host-a2", "Host A2", "32 cores, 512 GB", zone="rack-a", sw=["firmware-x"]),
                          box("host-b1", "Host B1", "16 cores, 256 GB", zone="rack-b", sw=["firmware-x"]),
                          box("host-b2", "Host B2", "Spare, powered off", zone="rack-b", off=True, minor=True),
@@ -93,11 +139,18 @@ MODEL: dict = {
              "platform": [
                  {"id": "wharf-prod", "kind": "env", "env": "prod", "label": "Production", "children": [
                      box("hv-cluster", "Hypervisor cluster", "Three hosts", "virt", zone="rack-a", sw=["hv"], children=[
-                         box("vm-db", "Database server", "Booking data", "db", sw=["linux", "postgres"],
-                             facts=[["Size", "1.2 TB"], ["Backups", "Nightly, kept 35 days"]]),
+                         box("vm-db", "Database server", "Booking data", "db", sw=["linux", "postgres"], view="logical",
+                             facts=[["Size", "1.2 TB"], ["Backups", "Nightly, kept 35 days"]],
+                             open_q=["Whether the nightly copy is tested by a restore."]),
                          box("vm-app", "Application server", "Booking API", "vm", sw=["linux", "java"]),
                      ]),
-                     box("k8s", "Container cluster", "Three nodes", "cluster", zone="rack-b", sw=["k8s"]),
+                     box("k8s", "Container cluster", "Three nodes", "cluster", zone="rack-b", sw=["k8s"], children=[
+                         box(f"ns-{ns}", f"Namespace {ns}", what, "ns", children=[
+                             box(f"ns-{ns}/{w}", w, "Two copies running", "container") for w in work])
+                         for ns, what, work in (("booking", "Booking services", ("api", "worker", "cache")),
+                                                ("ops", "Operations tools", ("dashboards", "alerts")))]),
+                     box("backup-agent", "Backup agent", "Copies each night", "storage", zone="rack-a",
+                         perPlace={"wharf": {}, "depot": {}, "island": {"sub": "Copies each week"}}),
                  ]},
                  {"id": "wharf-test", "kind": "env", "env": "test", "label": "Test", "children": [
                      box("vm-test", "Test server", "Copies of production", "vm", zone="rack-b", sw=["linux"]),
@@ -116,19 +169,36 @@ MODEL: dict = {
              ],
              "iface": [box("queue", "Message queue", "Bookings in, confirmations out", "pipe", sw=["queue"])],
          }},
+        {"id": "island", "label": "Island hut", "sub": "A small room at the island port", "icon": "site",
+         "layers": {
+             "room": [box("island-ups", "Uninterruptible power", "One unit", "mon")],
+             "net": [box("island-link", "Radio link", "To the wharf room", "net",
+                         open_q=["How much the link carries at the busiest sailing.", "Whether a second link is needed."])],
+             "compute": [box("island-host", "Island host", "8 cores", sw=["firmware-x"])],
+             "platform": [{"id": "island-test", "kind": "env", "env": "test", "label": "Test", "children": [
+                 box("island-vm", "Check-in server", "Copies of production", "vm", sw=["linux"])]}],
+             "app": [box("checkin", "Check-in kiosk", "Two kiosks on the quay", "app")],
+         }},
         {"id": "depot", "label": "Depot server room", "sub": "Workshop building", "icon": "site", "in": ["now", "move"],
          "ground": [box("depot-gen", "Standby generator", "Tested monthly", "mon")],
          "layers": {
              "room": [box("depot-ups", "Uninterruptible power", "One unit", "mon", sw=["ups-fw"])],
              "net": [box("depot-sw", "Depot switch", "Single", "net", sw=["switch-os"])],
              "compute": [box("depot-host", "Depot host", "16 cores", sw=["firmware-x"])],
+             "platform": [{"id": "depot-prod", "kind": "env", "env": "prod", "label": "Production", "children": [
+                 box("depot-vm", "Parts server", "Spare parts stock", "vm", sw=["linux"])]}],
              "app": [box("file-server", "Workshop file server", "Manuals and drawings", "storage", sw=["linux"],
                          fate="Retired once the files move to the tenancy's file storage.", states=["now"])],
          }},
         {"id": "tenancy", "label": "Cloud tenancy", "sub": "One subscription, two networks", "icon": "cloud",
          "layers": {
              "net": [box("vnet", "Virtual network", "Two subnets", "net")],
-             "platform": [box("files", "File storage", "Replaces the workshop file server", "storage", states=["move", "after"]),
+             "platform": [
+                 box("files", "File storage", "Replaces the workshop file server", "storage", states=["move", "after"]),
+                 {"id": "tenancy-prod", "kind": "env", "env": "prod", "label": "Production", "children": [
+                     box(f"grp-{g}", label, f"{n} machines", "group", children=[
+                         box(f"vm-{g}-{i}", f"{label} {i}", "Linux", "vm", sw=["linux"]) for i in range(1, n + 1)])
+                     for g, label, n in (("web", "Web server", 6), ("job", "Batch server", 4), ("rep", "Report server", 3))]},
                           box("logs", "Log store", "Thirty days", "db", sw=["logstore"])],
              "app": [box("monitoring", "Monitoring", "Alerts to the on-call phone", "mon"),
                      box("booking-logical", "Booking platform", "API, database and queue together", "app", logical=True,
@@ -148,6 +218,13 @@ MODEL: dict = {
         {"id": "maintlog", "label": "Maintenance log service", "sub": "Starts while we move", "icon": "saas",
          "planned": True,
          "layers": {"app": [box("maint-app", "Maintenance log", "Repairs to the vessels", "saas", ["move", "after"])]}},
+        {"id": "tenancy-2", "label": "Recovery tenancy", "sub": "A copy in the second region", "icon": "cloud",
+         "layers": {"platform": [box("files-2", "File storage copy", "Kept in step each hour", "storage")],
+                    "app": [box("booking-standby", "Booking API standby", "Started if the wharf room is lost", "app")]}},
+        *({"id": pid, "label": label, "sub": "We subscribe", "short": "", "icon": "saas",
+           "layers": {"app": [box(f"{pid}-app", label, what, "saas"),
+                              box(f"{pid}-sheet", f"{label} workbook", "A spreadsheet we keep beside it", "engine")]}}
+          for pid, (label, what) in SERVICES.items()),
     ],
     "software": {
         "fw-os": {"name": "Firewall OS", "version": "9", "eos": "2030-12-31", "eol": "2031-03-31", "src": "Vendor notice"},
@@ -167,7 +244,9 @@ MODEL: dict = {
     },
     "thresholds": {"red": "2031-06-30", "amber": "2033-06-30"},
     "provenance": {
-        "p-scan": {"title": "Network scan", "ev": "measured", "when": "2030-02-10", "by": "Our scanner"},
+        "p-scan": {"title": "Network scan", "ev": "measured", "when": "2030-02-10", "by": "Our scanner",
+                   "where": "The scanner's results share, folder for February",
+                   "history": [{"when": "2029-08-10", "what": "First scan of the wharf room"}]},
         "p-design": {"title": "Booking system design", "ev": "records", "when": "2029-11-01", "link": "https://example.org/designs/booking"},
         "p-contract": {"title": "Ticketing contract", "ev": "records", "when": "2029-06-15"},
         "p-guess": {"title": "Our reading of the workshop's file shares", "ev": "inferred", "when": "2030-01-20"},
@@ -190,6 +269,7 @@ MODEL: dict = {
          "hops": [
              {"node": "ticket-app", "label": "Customer books", "ev": "records", "prov": ["p-contract"]},
              {"node": "fw-1", "label": "Through the edge firewall", "ev": "measured", "prov": ["p-scan"],
+              "seen": "The scan found the ticketing service's addresses in the firewall's allowed list",
               "detail": "Only the ticketing service's addresses are let in.",
               "sub": [{"node": "core-sw", "label": "Core switch", "ev": "measured", "prov": ["p-scan"]},
                       {"node": "queue", "label": "Onto the queue", "ev": "records", "prov": ["p-design"]}]},
@@ -203,7 +283,7 @@ MODEL: dict = {
              {"node": "files", "label": "Drawings fetched from file storage", "ev": "inferred", "prov": ["p-guess"]},
          ]},
     ],
-    "integrations": [
+    "integrations": [*MANY,
         {"id": "fares", "label": "Fares to ticketing", "from": {"node": "timetable", "name": "Timetable app"},
          "to": {"node": "ticket-app", "name": "Ticketing"}, "via": ["fw-1"], "data": "Sailings and fares", "how": "Web API",
          "when": "Hourly", "ev": "records", "source": {"title": "Interface register", "date": "2029-12-01"}},

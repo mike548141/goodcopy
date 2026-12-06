@@ -439,7 +439,9 @@ button.pk-inpane { font: inherit; color: var(--pk-accent); background: none; bor
 .pk-estate.pk-em-on > .pk-em-cap, .pk-estate.pk-em-on > .pk-em-list { display: none; }
 .pk-em-app { display: flex; height: calc(100vh - 48px); min-height: 520px; border: 1px solid var(--em-line); border-radius: 10px; overflow: hidden;
   background: var(--em-bg); color: var(--em-ink); font-size: 14px; line-height: 1.35; text-align: left; }
-.pk-em-app button, .pk-em-app select, .pk-em-app input { font: inherit; color: inherit; }
+/* No weight of its own, so each control's own size and face (a row label,
+   a section heading, the i mark) wins over the inherited font. */
+:where(.pk-em-app) :where(button, select, input) { font: inherit; color: inherit; }
 .pk-em-app :focus-visible { outline: 2px solid var(--em-brand); outline-offset: 2px; }
 .pk-em-filled { position: fixed; inset: 0; z-index: 50; margin: 0; background: var(--em-bg); }
 .pk-em-filled .pk-em-app { height: 100%; min-height: 0; border: 0; border-radius: 0; }
@@ -481,6 +483,11 @@ html.pk-em-fill, html.pk-em-fill body { overflow: hidden; }
 .pk-em-state b { color: var(--em-brand-text); }
 .pk-em-ctltog { flex: none; width: 28px; height: 28px; padding: 0; border: 1px solid var(--em-line); background: var(--em-surface); border-radius: 6px; cursor: pointer; }
 .pk-em-grid { position: relative; display: grid; gap: 8px; padding: 12px 14px 18px; align-items: start; width: max-content; min-width: 100%; box-sizing: border-box; }
+/* A column is as wide as its track allows, never as wide as its longest
+   line: without this, the grid (sized to its content so it can scroll) gives
+   every flexible track the widest box's unwrapped width. Boxes in a place's
+   zones sit in the grid's own tracks (subgrid), so they are held too. */
+.pk-em-grid > :not(.pk-em-flowlayer, .pk-em-stepdot), .pk-em-zg > :not(.pk-em-zg) { contain: inline-size; }
 .pk-em-chev { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 18px; height: 18px; margin-right: 4px;
   font-size: 19px; line-height: 1; font-weight: 400; letter-spacing: 0; text-transform: none; }
 .pk-em-chev::before { content: "\2212"; }
@@ -499,6 +506,8 @@ html.pk-em-fill, html.pk-em-fill body { overflow: hidden; }
 .pk-em-cell.pk-em-blank { background: transparent; border-style: dashed; opacity: .5; align-self: stretch; }
 .pk-em-cell.pk-em-planned { border-style: dashed; }
 .pk-em-cell.pk-em-sublayer { margin: 2px 0 6px; border-style: dashed; background: transparent; }
+.pk-em-band > .pk-em-sb { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-start; }
+.pk-em-band > .pk-em-sb > .pk-em-node { flex: 0 1 300px; min-width: 0; margin: 0; }
 .pk-em-sh { display: flex; align-items: center; gap: 4px; width: 100%; padding: 5px 9px; border: 0; border-radius: 8px; background: transparent; cursor: pointer;
   text-align: left; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--em-muted); user-select: none; }
 .pk-em-sh:hover { background: var(--em-surface); }
@@ -625,6 +634,8 @@ html.pk-em-fill, html.pk-em-fill body { overflow: hidden; }
 .pk-em-howknow { display: flex; align-items: center; gap: 4px; font-size: 12.5px; color: var(--em-muted); }
 .pk-em-chlog p { margin: 2px 0 6px; font-size: 12.5px; }
 .pk-em-chlog b { margin-right: 6px; font-weight: 600; color: var(--em-muted); }
+.pk-em-asks { margin: 4px 0 8px; padding-left: 0; list-style: none; font-size: 12.5px; }
+.pk-em-asks li { margin: 0 0 4px; padding: 3px 8px; border-left: 3px dashed var(--em-amber); }
 .pk-em-path { margin: 8px 0; padding-left: 0; list-style: none; }
 .pk-em-path li { margin: 0 0 6px; padding: 4px 8px 6px 10px; border-left: 3px solid var(--em-brand); border-radius: 0 6px 6px 0; background: var(--em-surface); }
 .pk-em-path li.pk-em-inferred { border-left-color: var(--em-amber); }
@@ -650,6 +661,7 @@ html.pk-em-fill, html.pk-em-fill body { overflow: hidden; }
 .pk-em-poph { display: flex; align-items: center; gap: 6px; margin: 0 0 2px; font-weight: 700; }
 .pk-em-poph .pk-em-conf { margin-left: 0; cursor: default; }
 .pk-em-m { margin: 0 0 8px; font-size: 12.5px; color: var(--em-muted); }
+.pk-em-seen { margin: 0 0 8px; }
 .pk-em-ps { padding: 6px 0; border-top: 1px solid var(--em-line); }
 .pk-em-ps b, .pk-em-ps span { display: block; }
 .pk-em-ps span, .pk-em-ps ul { font-size: 12.5px; color: var(--em-muted); }

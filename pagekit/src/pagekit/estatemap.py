@@ -48,7 +48,7 @@ DEFAULT_TEXT: dict[str, Any] = {
     "allIntegrations": "Draw every integration",
     "integHint": "one line for each pair of ends; ×n where there are several",
     "integrations": "Integrations", "integrationKind": "Integration",
-    "integData": "Data", "integHow": "How", "integWhen": "When",
+    "integData": "Data", "integHow": "How", "integWhen": "When", "integThrough": "Through",
     "flows": "Flows", "noFlow": "No flow drawn", "flowLabel": "Choose a flow to draw",
     "evidence": {"measured": "read by a tool", "records": "from documents",
                  "inferred": "inferred, needs confirming", "unknown": "not known"},
@@ -70,7 +70,9 @@ DEFAULT_TEXT: dict[str, Any] = {
     "support": "Support", "eos": "End of support", "eol": "End of life", "ext": "Extended support until",
     "productPage": "Product page", "source": "Source", "noLifecycle": "No software lifecycle recorded.",
     "detail": "Detail", "acrossStates": "Across the points in time", "fate": "What happens to it",
-    "alsoDrawn": "The same thing, drawn elsewhere", "inside": "Inside", "role": "What it does",
+    "alsoDrawn": "The same thing, drawn elsewhere", "toLogical": "Show it where it is used",
+    "toPhysical": "Show where it runs", "toConfirm": "To confirm", "seen": "Seen",
+    "inside": "Inside", "role": "What it does",
     "nothingHere": "Nothing here at this point.", "notKnown": "not known",
     "openHop": "Show the {n} steps inside", "closeHop": "Hide the steps inside",
     "backTo": "Back to", "close": "Close", "detailFor": "Detail for", "openBox": "Open", "foldBox": "Fold",
@@ -123,33 +125,54 @@ def _rename(n: dict, prefix: str) -> None:
 def _expand_per_place(places: list[dict]) -> None:
     """A box listed once with ``perPlace`` becomes one copy per place named,
     each in that place's same layer, with id ``<place>/<id>`` and that place's
-    overrides merged in. A copy into the place it was listed in keeps its
-    position there; a copy into another place goes at the end of that layer."""
+    overrides merged in. A box inside an environment section is copied into
+    the section for the same environment in the other place's layer, which is
+    made (id ``<place>/<section id>``) when that place has none. A copy into
+    the place it was listed in keeps its position there; a copy into another
+    place goes at the end of that layer or section."""
     by_id = {p["id"]: p for p in places}
-    later: list[tuple[str, str, dict]] = []
+    later: list[tuple[str, str, dict | None, dict]] = []
+
+    def expand(pid: str, lid: str, boxes: list[dict], section: dict | None) -> list[dict]:
+        out = []
+        for b in boxes or []:
+            if b.get("kind") == "env" and section is None:
+                b["children"] = expand(pid, lid, list(b.get("children") or []), b)
+                out.append(b)
+                continue
+            per = b.get("perPlace")
+            if not per:
+                out.append(b)
+                continue
+            base = {k: v for k, v in b.items() if k != "perPlace"}
+            for target, over in per.items():
+                c = copy.deepcopy(base)
+                c.update(copy.deepcopy(over or {}))
+                _rename(c, target)
+                if target == pid:
+                    out.append(c)
+                else:
+                    later.append((target, lid, section, c))
+        return out
+
     for p in places:
         for lid, boxes in list((p.get("layers") or {}).items()):
-            out = []
-            for b in boxes or []:
-                per = b.get("perPlace")
-                if not per:
-                    out.append(b)
-                    continue
-                base = {k: v for k, v in b.items() if k != "perPlace"}
-                for pid, over in per.items():
-                    c = copy.deepcopy(base)
-                    c.update(copy.deepcopy(over or {}))
-                    _rename(c, pid)
-                    if pid == p["id"]:
-                        out.append(c)
-                    else:
-                        later.append((pid, lid, c))
-            p["layers"][lid] = out
-    for pid, lid, c in later:
+            p["layers"][lid] = expand(p["id"], lid, list(boxes or []), None)
+    for pid, lid, section, c in later:
         target = by_id.get(pid)
         if target is None:
             continue   # a copy for a place the model does not have: nowhere to draw it
-        target.setdefault("layers", {}).setdefault(lid, []).append(c)
+        home = target.setdefault("layers", {}).setdefault(lid, [])
+        if section is None:
+            home.append(c)
+            continue
+        sect = next((x for x in home if x.get("kind") == "env" and x.get("env") == section.get("env")), None)
+        if sect is None:
+            sect = {k: v for k, v in section.items() if k not in ("children", "id")}
+            sect["id"] = f"{pid}/{section.get('id') or section.get('env')}"
+            sect["children"] = []
+            home.append(sect)
+        sect.setdefault("children", []).append(c)
 
 
 def _states_in(own: Sequence[str] | None, parent: list[str] | None, order: list[str]) -> list[str] | None:
@@ -212,8 +235,13 @@ def prepare_estate(model: Mapping[str, Any], *, src_prov: SrcProv | None = None)
     4. Ids are made unique on the page: a second ``x`` becomes ``x~2``, a
        third ``x~3``.
     5. Each integration becomes a flow ``int:<id>`` of kind Integration, its
-       hops from → via… → to (a via hop labelled with its box's own label),
-       and each distinct source a provenance entry its hops cite.
+       hops from → via… → to: a via hop is labelled with its box's own label
+       after ``text["integThrough"]`` (no prefix when that is empty), a via
+       naming either end is dropped, the last hop carries the data, how and
+       when as its detail, and each distinct source is a provenance entry its
+       hops cite. An integration with an end that names no box is not drawn:
+       it is listed in the result's ``skipped`` (``{"id", "why"}``), which
+       `estatemap` reports on stderr.
     6. Provenance from sources: ``src_prov`` maps a box's ``src`` strings to
        provenance ids (a mapping, or a function returning an id, a list of
        ids or None), added to the box's ``prov``.
@@ -296,7 +324,14 @@ def prepare_estate(model: Mapping[str, Any], *, src_prov: SrcProv | None = None)
     flows = list(m.get("flows") or [])
     text = _merge_text(m.get("text"), DEFAULT_TEXT)
     sources: dict[tuple, str] = {}
+    skipped: list[dict[str, str]] = []
     for integ in m.get("integrations") or []:
+        frm, to = integ.get("from") or {}, integ.get("to") or {}
+        loose = [f"{end} {(e.get('node') or 'not given')}" for end, e in (("from", frm), ("to", to))
+                 if not e.get("node") or e.get("node") not in index]
+        if loose:
+            skipped.append({"id": str(integ.get("id")), "why": "no box for its end: " + ", ".join(loose)})
+            continue
         ev = integ.get("ev") or "records"
         src = integ.get("source") or {}
         pids: list[str] = []
@@ -310,7 +345,6 @@ def prepare_estate(model: Mapping[str, Any], *, src_prov: SrcProv | None = None)
                 provenance[sources[key]] = {k: v for k, v in (("title", src.get("title")), ("ev", ev),
                                                               ("when", src.get("date")), ("link", src.get("link"))) if v}
             pids = [sources[key]]
-        frm, to = integ.get("from") or {}, integ.get("to") or {}
 
         def hop(node: Any, label: Any, detail: Any = None, ev: str = ev, pids: list[str] = pids) -> dict[str, Any]:
             h: dict[str, Any] = {"node": node, "label": label or (index.get(node) or {}).get("label") or node, "ev": ev}
@@ -319,9 +353,16 @@ def prepare_estate(model: Mapping[str, Any], *, src_prov: SrcProv | None = None)
             if detail:
                 h["detail"] = detail
             return h
+        through = str(text.get("integThrough") or "")
+        ends = (frm.get("node"), to.get("node"))
         hops = [hop(frm.get("node"), frm.get("name"))]
-        hops += [hop(v, (index.get(v) or {}).get("label")) for v in integ.get("via") or []]
-        hops.append(hop(to.get("node"), to.get("name")))
+        for v in dict.fromkeys(integ.get("via") or []):
+            if v in ends:
+                continue
+            name = (index.get(v) or {}).get("label") or v
+            hops.append(hop(v, f"{through}: {name}" if through else name))
+        last = to.get("detail") or "; ".join(str(integ[f]) for f in ("data", "how", "when") if integ.get(f))
+        hops.append(hop(to.get("node"), to.get("name"), last))
         said = [f"{text[k]}: {integ[f]}." for k, f in (("integData", "data"), ("integHow", "how"), ("integWhen", "when"))
                 if integ.get(f)]
         if integ.get("note"):
@@ -343,7 +384,7 @@ def prepare_estate(model: Mapping[str, Any], *, src_prov: SrcProv | None = None)
             index[bid]["run"] = {k: run[k] for k in ("by", "who", "ev") if run.get(k)}
 
     out = {k: v for k, v in m.items() if k not in ("places", "integrations", "flows", "provenance", "text", "thresholds")}
-    out.update(places=tree, flows=flows, provenance=provenance, text=text, who_runs=who,
+    out.update(places=tree, flows=flows, provenance=provenance, text=text, who_runs=who, skipped=skipped,
                thresholds=_merge_text(m.get("thresholds"), DEFAULT_THRESHOLDS), _prepared=True)
     for k, default in (("states", []), ("envs", []), ("layers", []), ("geos", []), ("hosts", []), ("software", {}),
                        ("changes", []), ("sources", []), ("limits", []), ("about", "")):
@@ -364,11 +405,13 @@ def _layer_nodes(nodes: Iterable[dict]) -> Iterable[dict]:
 def check_estate(model: Mapping[str, Any], *, src_prov: SrcProv | None = None) -> list[str]:
     """Refuse a model the diagram would draw wrongly, naming every offending id.
 
-    Raises `EstateModelError` when a flow's or an integration's hop (or sub-hop)
-    names no box, a provenance id cited by a box or a hop has no entry, or a
-    ``who_runs`` id names no box. Returns the software ids that boxes cite
-    with no lifecycle entry: a warning, not an error (their marks show as
-    not known). ``src_prov`` is as for `prepare_estate`, so the provenance a box's
+    Raises `EstateModelError` when a flow's hop (or sub-hop) or an
+    integration's ``via`` names no box, a provenance id cited by a box or a
+    hop has no entry, or a ``who_runs`` id names no box. (An integration whose
+    end names no box is left out and listed in ``skipped``, not refused: a
+    register of integrations often reaches past what a diagram draws.)
+    Returns the software ids that boxes cite with no lifecycle entry: a
+    warning, not an error (their marks show as not known). ``src_prov`` is as for `prepare_estate`, so the provenance a box's
     sources point at is checked too."""
     pm = prepare_estate(model, src_prov=src_prov)
     index = {b["id"]: b for place in pm["places"] for b in _boxes(place)}
@@ -455,6 +498,9 @@ def _outline(pm: dict) -> str:
             bits.append(_e(name) + (f" ({_e(dates)})" if dates else ""))
         return "".join(f'<span class="pk-em-lmeta">{b}</span>' for b in bits)
 
+    def asks(n: dict) -> str:
+        return "".join(f'<span class="pk-em-lmeta">{_e(t["toConfirm"])}: {_e(q)}</span>' for q in n.get("open_q") or [])
+
     def box(n: dict) -> str:
         kind = n.get("kind")
         if kind == "layer":
@@ -465,7 +511,7 @@ def _outline(pm: dict) -> str:
             head = n.get("label") or n.get("id")
         sub = f' <span class="pk-em-lsub">{_e(n["sub"])}</span>' if n.get("sub") and kind != "place" else ""
         kids = "".join(box(c) for c in n.get("children") or [])
-        return (f'<li data-em-id="{_e(n["id"])}"><strong>{_e(head)}</strong>{tags(n)}{sub}{line(n)}'
+        return (f'<li data-em-id="{_e(n["id"])}"><strong>{_e(head)}</strong>{tags(n)}{sub}{line(n)}{asks(n)}'
                 + (f"<ul>{kids}</ul>" if kids else "") + "</li>")
 
     order = [pid for g in pm["geos"] for pid in g.get("places") or []]
@@ -476,7 +522,7 @@ def _outline(pm: dict) -> str:
         where = " · ".join(str(x) for x in (p.get("sub"), geo_of.get(p["id"])) if x)
         kids = "".join(box(c) for c in p.get("children") or [])
         return (f'<li data-em-id="{_e(p["id"])}"><strong>{_e(p.get("label") or p["id"])}</strong>{tags(p)}'
-                + (f' <span class="pk-em-lsub">{_e(where)}</span>' if where else "") + line(p)
+                + (f' <span class="pk-em-lsub">{_e(where)}</span>' if where else "") + line(p) + asks(p)
                 + (f"<ul>{kids}</ul>" if kids else "") + "</li>")
     flows = ""
     if pm["flows"]:
@@ -484,6 +530,7 @@ def _outline(pm: dict) -> str:
         for f in pm["flows"]:
             steps = "".join(f'<li>{_e(h.get("label") or h.get("node"))}'
                             + (f' <span class="pk-em-lsub">{_e(h["detail"])}</span>' if h.get("detail") else "")
+                            + (f' <span class="pk-em-lsub">({_e(t["seen"])}: {_e(h["seen"])})</span>' if h.get("seen") else "")
                             + (("<ol>" + "".join(f'<li>{_e(s.get("label") or s.get("node"))}</li>' for s in h["sub"]) + "</ol>")
                                if h.get("sub") else "") + "</li>" for h in f.get("hops") or [])
             items.append(f'<li><strong>{_e(f.get("kind") or "")}: {_e(f.get("label") or f["id"])}</strong>'
@@ -513,6 +560,8 @@ def estatemap(model: Mapping[str, Any], *, src_prov: SrcProv | None = None, iden
     missing = check_estate(pm)
     if missing:
         print("pagekit: estate map: no lifecycle entry for software " + ", ".join(missing), file=sys.stderr)
+    for gone in pm.get("skipped") or []:
+        print(f"pagekit: estate map: integration {gone['id']} not drawn: {gone['why']}", file=sys.stderr)
     t = pm["text"]
     cap = (f'<figcaption class="pk-em-cap"><strong>{_e(pm.get("title") or "")}</strong>'
            + (f' <span>{_e(pm["lede"])}</span>' if pm.get("lede") else "")
