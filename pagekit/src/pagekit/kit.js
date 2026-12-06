@@ -2311,7 +2311,6 @@ function emApplyGrouping(E) {
       made.label = g.label;
       made.role = spec.note || "";
       made.children = members;
-      made.sub = members.map(function (m) { return m.label; }).join(", ");
       E.parent[gid] = n.id;
       members.forEach(function (m) { placed[m.id] = true; E.parent[m.id] = gid; });
       out.push(made);
@@ -2382,10 +2381,16 @@ function emAlertDot(E, band) {
 
 /* ── finding ── */
 function emHay(E, n) {
-  var bits = ["label", "sub", "role", "kindLabel"].map(function (k) { return n[k]; });
+  var bits = ["label", "sub", "role", "kindLabel"].map(function (k) { return k === "sub" ? emSub(E, n) : n[k]; });
   (n.sw || []).forEach(function (id) { var s = E.D.software[id]; bits.push(s ? s.name + " " + (s.version || "") : id); });
   (n.facts || []).forEach(function (f) { bits.push(f[0], f[1]); });
   return bits.filter(Boolean).join(" ").toLowerCase();
+}
+/* A box's sub-line; a group made by regrouping names the members that exist
+ * at the point in time shown, in the order the group lists them. */
+function emSub(E, n) {
+  if (!n.made) return n.sub;
+  return n.children.filter(function (m) { return emLives(m, E.v.at); }).map(function (m) { return m.label; }).join(", ");
 }
 function emSearch(E, n) {
   var q = E.v.query;
@@ -2449,14 +2454,14 @@ function emBoxEl(E, n) {
   if (n.logical) cls.push("pk-em-logical");
   emRunClass(E, n, cls);
   if (E.v.query) cls.push(n.hit ? "pk-em-match" : n.holds ? "pk-em-hasmatch" : "pk-em-nomatch");
-  var live = kids.filter(function (k) { return emLives(k, E.v.at); }).length;
+  var live = kids.filter(function (k) { return emLives(k, E.v.at); }).length, sub = emSub(E, n);
   var name = emMk("span", "pk-em-t", null, [emTagEls(E, n, delta), n.label,
     live > 1 && !n.logical ? emMk("span", "pk-em-cnt", { text: "×" + live }) : null]);
   var head = emMk("div", "pk-em-nh", null, [
     emBtn("pk-em-tog", { "data-k": "t:" + n.id, disabled: !kids.length, "aria-expanded": emTF(open),
       "aria-label": emWord(E, open ? "foldBox" : "openBox") + " " + n.label }, [emChev()]),
     emMk("span", "pk-em-ico", null, [emIcon(n.icon)]),
-    emMk("span", "pk-em-txt", null, [name, n.sub ? emMk("span", "pk-em-s", { text: n.sub }) : null]),
+    emMk("span", "pk-em-txt", null, [name, sub ? emMk("span", "pk-em-s", { text: sub }) : null]),
     emInfo(E, n)]);
   var box = emMk("div", cls.join(" "), { "data-id": n.id }, [head, emOwnerLine(E, n)]);
   if (open) box.appendChild(emMk("div", "pk-em-kids", null, kids.map(function (k) { return emBoxEl(E, k); })));
@@ -3030,7 +3035,8 @@ function emSwCard(E, sid) {
 function emInsideRow(E, k) {
   var t = emTally(E, k, true), words = emTallyWords(E, t), first = [k.kind === "layer" ? emLayerWords(E, k) : emGoBtn(E, k.id)];
   if (k.off) first.push(" ", emMk("span", "pk-em-tag pk-em-t-off", { text: emWord(E, "tagOff") }));
-  if (k.sub) first.push(emMk("br"), emMk("span", "pk-em-src", { text: k.sub }));
+  var sub = emSub(E, k);
+  if (sub) first.push(emMk("br"), emMk("span", "pk-em-src", { text: sub }));
   var mark = t.band === "none" ? null : emMk("span", "pk-em-info pk-em-sm pk-em-" + t.band, { title: words, "aria-label": words, role: "img", text: "i" });
   return emMk("tr", null, null, [emMk("td", null, null, first), emMk("td", "pk-em-mk", null, [mark])]);
 }

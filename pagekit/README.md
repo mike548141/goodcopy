@@ -282,7 +282,10 @@ to add a feature, are in `docs/optional-features.md`.
   leaves or has gone marked; a place with no box shown in any of its layers
   at a point in time takes no column there, and appears at the first point in
   time that shows something in it; geographies start open; folds and opens any row, box, environment
-  section or geography; regroups a layer (`groupings`); finds by label, sub-line
+  section or geography; regroups a layer (`groupings`: each group's line
+  names its members there at the point in time shown, in the group's order,
+  and a grouping with `minorLast: true` lists its `minor` members after the
+  rest); finds by label, sub-line
   or fact; turns on who runs each box and every integration; and draws a flow
   over the diagram, hop by hop, with its steps numbered, its line styled by
   evidence (measured solid, from records dashed, inferred dotted) and any
@@ -298,6 +301,11 @@ to add a feature, are in `docs/optional-features.md`.
   window (a control returns it to the page); in a longer page it sits at
   the content's width with the same control. With scripting off, on paper,
   or on a phone, every box and flow shows as nested lists under the figure.
+  A box in those lists gives its points in time only where they differ from
+  those of the box it sits in, and a note under the lists' heading says so
+  (`text.listInStates`; empty for none), which keeps a large estate's page
+  from repeating one line for every box. The diagram's script reads the
+  model, never the lists.
 
   `estatemap_sequence_page(model, map_href=…)` draws the same model's flows
   and integrations on a page of their own, one at a time, as a sequence: a

@@ -84,6 +84,7 @@ DEFAULT_TEXT: dict[str, Any] = {
     "fillWindow": "Fill the window", "leaveWindow": "Back to the page",
     "hideControls": "Hide controls", "showControls": "Show controls",
     "listHint": "Every box in the diagram, place by place.", "inStates": "Exists at",
+    "listInStates": "A box exists at the same points in time as the one it sits in, unless it says otherwise.",
     "months": "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec",
     "seqOpen": "Show it as a sequence", "seqTitle": "Flows and integrations, step by step",
     "seqSteps": "The steps, in order", "seqList": "The steps as a list", "seqPick": "Choose a flow or integration",
@@ -242,7 +243,9 @@ def prepare_estate(model: Mapping[str, Any], *, src_prov: SrcProv | None = None)
        kind ``layer``), in the order the model lists its layers; a layer with
        ``within`` folds inside its host layer's node, the upper layer first;
        the place's ``ground`` boxes follow, marked ``ground``; its
-       ``groupings`` and ``layerLabels`` go on the layer nodes they name.
+       ``groupings`` and ``layerLabels`` go on the layer nodes they name. A
+       grouping with ``minorLast`` lists each group's ``minor`` members after
+       the rest, each part in the order the model gives.
     3. ``in``: a box exists only where its parent does, so its states are
        its own within its parent's; a list naming every state is dropped.
     4. Ids are made unique on the page: a second ``x`` becomes ``x~2``, a
@@ -301,13 +304,17 @@ def prepare_estate(model: Mapping[str, Any], *, src_prov: SrcProv | None = None)
             target = nodes.get(lid) or next((n for n in _layer_nodes(nodes.values()) if n["layer"] == lid), None)
             if target is None:
                 continue
-            kid_ids = {c.get("id") for c in target["children"]}
+            kids = {c.get("id"): c for c in target["children"]}
             fixed: dict[str, Any] = {}
             for mode, spec in (modes or {}).items():
                 spec = dict(spec or {})
-                spec["groups"] = [{**g, "members": [x if x in kid_ids or f"{pid}/{x}" not in kid_ids else f"{pid}/{x}"
-                                                    for x in g.get("members") or []]}
-                                  for g in spec.get("groups") or []]
+                groups = []
+                for g in spec.get("groups") or []:
+                    members = [x if x in kids or f"{pid}/{x}" not in kids else f"{pid}/{x}" for x in g.get("members") or []]
+                    if spec.get("minorLast"):   # stable: the minor boxes keep their own order, after the rest
+                        members.sort(key=lambda x: bool((kids.get(x) or {}).get("minor")))
+                    groups.append({**g, "members": members})
+                spec["groups"] = groups
                 fixed[mode] = spec
             target["groupings"] = fixed
         place = {k: v for k, v in p.items() if k not in ("layers", "ground", "groupings", "layerLabels")}
@@ -481,7 +488,13 @@ def _date(d: Any, months: list[str]) -> str:
 def _outline(pm: dict, seq_href: str | None = None) -> str:
     """Every box as nested lists, place by place, then every flow's steps:
     what a reader has with scripting off, and on paper. With ``seq_href``
-    each flow links to its sequence on that page."""
+    each flow links to its sequence on that page.
+
+    A box's points in time are written only where they differ from those of
+    the box it sits in (a box exists only where its parent does, so the rest
+    would repeat its parent's line), and a note under the list's heading
+    says so whenever one is left out. The diagram's script reads the model,
+    never these lists."""
     t = pm["text"]
     months = str(t.get("months") or DEFAULT_TEXT["months"]).split()
     states = {s["id"]: s.get("short") or s.get("label") or s["id"] for s in pm["states"]}
@@ -499,9 +512,14 @@ def _outline(pm: dict, seq_href: str | None = None) -> str:
             out.append(env_label[n["envTag"]])
         return "".join(f' <span class="pk-em-ltag">{_e(x)}</span>' for x in out)
 
-    def line(n: dict) -> str:
+    inherited = False
+
+    def line(n: dict, up: list[str] | None) -> str:
+        nonlocal inherited
         bits = []
-        if n.get("in"):
+        if n.get("in") and n["in"] == up:
+            inherited = True
+        elif n.get("in"):
             bits.append(f'{_e(t["inStates"])}: {_e(", ".join(states.get(s, s) for s in n["in"]))}')
         for s in n.get("sw") or []:
             e = sw.get(s)
@@ -515,7 +533,7 @@ def _outline(pm: dict, seq_href: str | None = None) -> str:
     def asks(n: dict) -> str:
         return "".join(f'<span class="pk-em-lmeta">{_e(t["toConfirm"])}: {_e(q)}</span>' for q in n.get("open_q") or [])
 
-    def box(n: dict) -> str:
+    def box(n: dict, up: list[str] | None) -> str:
         kind = n.get("kind")
         if kind == "layer":
             head = n.get("heading") or layer_label.get(n.get("layer"), n.get("layer"))
@@ -524,8 +542,8 @@ def _outline(pm: dict, seq_href: str | None = None) -> str:
         else:
             head = n.get("label") or n.get("id")
         sub = f' <span class="pk-em-lsub">{_e(n["sub"])}</span>' if n.get("sub") and kind != "place" else ""
-        kids = "".join(box(c) for c in n.get("children") or [])
-        return (f'<li data-em-id="{_e(n["id"])}"><strong>{_e(head)}</strong>{tags(n)}{sub}{line(n)}{asks(n)}'
+        kids = "".join(box(c, n.get("in")) for c in n.get("children") or [])
+        return (f'<li><strong>{_e(head)}</strong>{tags(n)}{sub}{line(n, up)}{asks(n)}'
                 + (f"<ul>{kids}</ul>" if kids else "") + "</li>")
 
     order = [pid for g in pm["geos"] for pid in g.get("places") or []]
@@ -534,9 +552,9 @@ def _outline(pm: dict, seq_href: str | None = None) -> str:
 
     def place(p: dict) -> str:
         where = " · ".join(str(x) for x in (p.get("sub"), geo_of.get(p["id"])) if x)
-        kids = "".join(box(c) for c in p.get("children") or [])
-        return (f'<li data-em-id="{_e(p["id"])}"><strong>{_e(p.get("label") or p["id"])}</strong>{tags(p)}'
-                + (f' <span class="pk-em-lsub">{_e(where)}</span>' if where else "") + line(p) + asks(p)
+        kids = "".join(box(c, p.get("in")) for c in p.get("children") or [])
+        return (f'<li><strong>{_e(p.get("label") or p["id"])}</strong>{tags(p)}'
+                + (f' <span class="pk-em-lsub">{_e(where)}</span>' if where else "") + line(p, None) + asks(p)
                 + (f"<ul>{kids}</ul>" if kids else "") + "</li>")
     flows = ""
     if pm["flows"]:
@@ -553,8 +571,10 @@ def _outline(pm: dict, seq_href: str | None = None) -> str:
                          + (f' <span class="pk-em-lsub">{_e(f["summary"])}</span>' if f.get("summary") else "")
                          + seq + f"<ol>{steps}</ol></li>")
         flows = f'<p class="pk-em-lhead">{_e(t["flows"])}</p><ul class="pk-em-lflows">{"".join(items)}</ul>'
-    return (f'<div class="pk-em-list"><p class="pk-em-lhead">{_e(t["listHint"])}</p>'
-            f'<ul class="pk-em-lplaces">{"".join(place(p) for p in places)}</ul>{flows}</div>')
+    listed = "".join(place(p) for p in places)
+    note = f'<p class="pk-em-lnote">{_e(t["listInStates"])}</p>' if inherited and t.get("listInStates") else ""
+    return (f'<div class="pk-em-list"><p class="pk-em-lhead">{_e(t["listHint"])}</p>{note}'
+            f'<ul class="pk-em-lplaces">{listed}</ul>{flows}</div>')
 
 
 def _prepared(model: Mapping[str, Any], src_prov: SrcProv | None) -> dict[str, Any]:

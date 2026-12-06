@@ -122,3 +122,10 @@
   left out and reported, a via equal to an end is dropped, vias can be
   labelled and the last hop carries the integration's detail. The buttons
   and fields of an estate map keep their own type sizes.
+- Estate map groupings: a group's line names only its members there at the
+  point in time shown; `minorLast: true` on a grouping lists its `minor`
+  members after the rest. The lists under the figure give a box's points in
+  time only where they differ from those of the box it sits in, with a note
+  saying so (`text.listInStates`), and no longer carry each box's id, which
+  nothing read. On the example scaled up by two thousand machines the lists
+  came out 28 per cent smaller.

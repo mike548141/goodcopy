@@ -950,6 +950,21 @@ ESTATE = r"""async () => { const d = document, wait = ms => new Promise(r => set
     sel.value = want; sel.dispatchEvent(new Event('change', {bubbles: true})); await wait(200);
     const groups = grid.querySelectorAll('.pk-em-node[data-id*="/' + want + '/"]').length;
     add('a layer regroups', groups > 0, want + ': ' + groups + ' groups');
+    const wrong = [], mixed = new Set(); let read = 0;
+    for (const mode of opts) { sel.value = mode; sel.dispatchEvent(new Event('change', {bubbles: true})); await wait(120);
+      for (const st of M.states) { f.querySelector('[data-em-state="' + st.id + '"]').click(); await wait(120);
+        em('openall').click(); await wait(120);
+        nodes.filter(n => n.groupings && n.groupings[mode]).forEach(n => { const spec = n.groupings[mode], kids = new Set((n.children || []).map(k => k.id));
+          (spec.groups || []).forEach(g => { const members = (g.members || []).filter(x => kids.has(x)).map(x => byId[x]);
+            if (spec.minorLast && members.some((x, i) => x.minor && members.slice(i + 1).some(y => !y.minor))) mixed.add(mode + '/' + g.id);
+            const want = members.filter(x => !x.in || x.in.includes(st.id)).map(x => x.label).join(', ');
+            if (!want) return;
+            const el = grid.querySelector('.pk-em-node[data-id="' + CSS.escape(n.id + '/' + mode + '/' + g.id) + '"] > .pk-em-nh .pk-em-s');
+            read += 1;
+            if (!el || el.textContent !== want) wrong.push(mode + '/' + g.id + ' at ' + st.id + ': "' + (el ? el.textContent : 'not drawn') + '", not "' + want + '"'); }); }); } }
+    add('a group names only its members there at the point in time shown, in its order', read > 0 && !wrong.length, wrong.join('; ') || read + ' summaries read');
+    add('a grouping that puts minor members last lists them last', !mixed.size, [...mixed].join(', ') || 'none out of order');
+    f.querySelector('[data-em-state="' + M.states[0].id + '"]').click(); await wait(120);
     sel.value = opts[0]; sel.dispatchEvent(new Event('change', {bubbles: true})); await wait(150); }
   em('openall').click(); await wait(150);
   const info = [...grid.querySelectorAll('.pk-em-node > .pk-em-nh > .pk-em-info')].find(b => {

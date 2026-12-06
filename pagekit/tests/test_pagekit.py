@@ -1071,12 +1071,69 @@ def test_an_estate_map_fills_its_words_from_defaults_and_takes_the_models():
 def test_an_estate_map_lists_every_box_and_flow_for_scripting_off_and_print():
     fig = kit.estatemap(_estate(), ident="e")
     lists = fig.split('<div class="pk-em-list">')[1].split('<script type="application/json"')[0]
-    for bid in _ids(kit.prepare_estate(_estate())):
-        assert f'<li data-em-id="{bid}">' in lists, bid
-    assert lists.index('data-em-id="east"') < lists.index('data-em-id="west"')
+    pm = kit.prepare_estate(_estate())
+    boxes = [b for b in _boxes_of(pm) if b.get("kind") != "layer"]
+    for b in boxes:
+        assert f'<li><strong>{b.get("label") or b["id"]}</strong>' in lists, b["id"]
+    assert lists.count("<li><strong>") >= len(boxes)
+    assert lists.index("<strong>East room</strong>") < lists.index("<strong>West room</strong>")
     assert "Base OS 9" in lists and "30 Jun 2031" in lists
     assert "An order" in lists and "<ol><li>Written</li></ol>" in lists
     assert "Stock feed" in lists
+    assert "data-em-id" not in lists, "the script reads the model, never the lists"
+
+
+def _listed(lists, label):
+    """What the lists say of one box, up to its first box inside or its end."""
+    at = lists.index(f"<strong>{label}</strong>")
+    return re.split(r"<ul>|</li>", lists[at:], maxsplit=1)[0]
+
+
+def test_the_lists_give_a_box_its_points_in_time_only_where_they_differ_from_the_box_it_sits_in():
+    lists = kit.estatemap(_estate()).split('<div class="pk-em-list">')[1]
+    assert "Exists at: Now, Midway" in _listed(lists, "Server")
+    assert "Exists at" not in _listed(lists, "Guest"), "the same as the server it sits in"
+    assert "Exists at: Now<" in _listed(lists, "Old guest"), "its own within the server's"
+    assert "Exists at" not in _listed(lists, "Shop"), "every point in time, as the room"
+    note = '<p class="pk-em-lnote">A box exists at the same points in time as the one it sits in, unless it says otherwise.</p>'
+    assert note in lists
+    assert lists.index(note) < lists.index('<ul class="pk-em-lplaces">')
+    plain = _estate()
+    plain["places"][0]["layers"]["host"][0].pop("in")
+    for b in plain["places"][0]["layers"]["host"][0]["children"]:
+        b.pop("in")
+    assert "pk-em-lnote" not in kit.estatemap(plain), "nothing left out, so no note"
+    assert "pk-em-lnote" not in kit.estatemap(_estate(text={"listInStates": ""}))
+    worded = kit.estatemap(_estate(text={"listInStates": "Unless it says, a box is there when its parent is."}))
+    assert '<p class="pk-em-lnote">Unless it says, a box is there when its parent is.</p>' in worded
+
+
+def _grouped(**spec):
+    apps = [{"id": "a", "label": "Alpha"}, {"id": "b", "label": "Beta", "minor": True},
+            {"id": "c", "label": "Gamma"}, {"id": "d", "label": "Delta", "minor": True}]
+    groupings = {"app": {"purpose": {"label": "Purpose", **spec,
+                                     "groups": [{"id": "g", "label": "Group", "members": ["b", "a", "d", "c"]},
+                                                {"id": "h", "label": "Other", "members": ["d", "b"]}]}}}
+    model = _estate(places=[{"id": "east", "label": "East room", "layers": {"app": apps}, "groupings": groupings}],
+                    flows=[], integrations=[], who_runs={})
+    layer = kit.prepare_estate(model)["places"][0]["children"][0]
+    return [g["members"] for g in layer["groupings"]["purpose"]["groups"]]
+
+
+def test_a_grouping_lists_its_members_as_given_unless_told_to_put_the_minor_ones_last():
+    assert _grouped() == [["b", "a", "d", "c"], ["d", "b"]], "as the model lists them"
+    assert _grouped(minorLast=False) == [["b", "a", "d", "c"], ["d", "b"]]
+    assert _grouped(minorLast=True) == [["a", "c", "b", "d"], ["d", "b"]], \
+        "the minor ones after the rest, each part in the model's order"
+
+
+def test_a_grouping_puts_a_per_place_minor_member_last_by_its_copy():
+    apps = [{"id": "x", "label": "Extra", "minor": True, "perPlace": {"east": {}}}, {"id": "y", "label": "Main"}]
+    groupings = {"app": {"use": {"minorLast": True, "groups": [{"id": "g", "label": "G", "members": ["x", "y"]}]}}}
+    model = _estate(places=[{"id": "east", "label": "East room", "layers": {"app": apps}, "groupings": groupings}],
+                    flows=[], integrations=[], who_runs={})
+    layer = kit.prepare_estate(model)["places"][0]["children"][0]
+    assert layer["groupings"]["use"]["groups"][0]["members"] == ["y", "east/x"]
 
 
 def test_an_estate_map_shows_an_as_of_line_only_when_the_model_has_one():
