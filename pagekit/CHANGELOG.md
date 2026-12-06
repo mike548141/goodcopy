@@ -129,3 +129,11 @@
   saying so (`text.listInStates`), and no longer carry each box's id, which
   nothing read. On the example scaled up by two thousand machines the lists
   came out 28 per cent smaller.
+- Estate maps and their pages of sequences carry their model compressed:
+  JSON, gzipped with no time in the header, then base64 in lines of thirty
+  characters (`<script type="application/gzip">`), opened by the browser's
+  own `DecompressionStream`, so it works from a file and in a sandboxed
+  frame with no origin. A browser without one keeps the lists and says so
+  above them (`text.cannotOpen`). `estate_data(html, kind)` reads the model
+  back. On the example scaled up by two thousand machines the model came out
+  88 per cent smaller and the page 30 per cent smaller.

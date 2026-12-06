@@ -3356,9 +3356,7 @@ function emListen(E) {
   if (window.ResizeObserver) new ResizeObserver(function () { cancelAnimationFrame(frame); frame = requestAnimationFrame(redraw); }).observe(E.stage);
   else addEventListener("resize", redraw);
 }
-function estateMap(fig) {
-  var D;
-  try { D = JSON.parse(fig.querySelector("script.pk-em-data").textContent); } catch (x) { return null; }
+function estateMap(fig, D) {
   var E = emModel(fig, D), asked = E.first ? emHashRead() : {};
   emBuild(E);
   emListen(E);
@@ -3373,7 +3371,7 @@ function estateMap(fig) {
 }
 /* ── the flows, one at a time, as a sequence, on a page of their own ──────
  * pagekit.estatemap_sequence writes a <figure class="pk-estate pk-em-seqfig">
- * holding the flows and the boxes they name as JSON (script.pk-es-data) and
+ * holding the flows and the boxes they name compressed (script.pk-es-data: gzip, base64) and
  * every flow's steps as lists. Here the lists give way to a column of
  * controls (the point in time, the flow, the evidence key) and the drawing:
  * a column per box on the path, in the order the path first reaches it, and
@@ -3633,9 +3631,7 @@ function esListen(S) {
   if (window.ResizeObserver) new ResizeObserver(function () { cancelAnimationFrame(frame); frame = requestAnimationFrame(redraw); }).observe(S.main);
   else addEventListener("resize", redraw);
 }
-function estateSequence(fig) {
-  var D;
-  try { D = JSON.parse(fig.querySelector("script.pk-es-data").textContent); } catch (x) { return null; }
+function estateSequence(fig, D) {
   var S = esModel(fig, D), asked = S.first ? emHashRead() : {};
   esBuild(S);
   esListen(S);
@@ -3647,11 +3643,51 @@ function estateSequence(fig) {
   esDraw(S);
   return S;
 }
+/* ── opening the model ──
+ * The model travels as JSON, gzipped, then base64 (pagekit.estatemap), and
+ * opens with the browser's own DecompressionStream, which needs no origin, so
+ * it opens from a file and in a sandboxed viewer's frame alike. Opening is
+ * asynchronous: every figure starts opening at once, and each is built in
+ * page order as its model arrives, so the first on the page still keeps the
+ * address. Until then a figure is marked pk-em-wait (its lists stay hidden on
+ * a wide screen, so they do not flash before the diagram) and aria-busy. A
+ * figure whose model cannot be opened (no DecompressionStream, or the data is
+ * damaged) keeps its lists, which hold every fact, and says why above them,
+ * in the words the page wrote for it. */
+function emData(script) {
+  return new Promise(function (done) {
+    if (typeof DecompressionStream !== "function") throw new Error("this browser has no DecompressionStream");
+    var bin = atob(script.textContent.replace(/\s+/g, "")), bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+    done(new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).text());
+  }).then(JSON.parse);
+}
+function emFail(fig) {
+  var words = fig.getAttribute("data-em-fail");
+  fig.classList.add("pk-em-failed");
+  if (words) fig.insertBefore(emMk("p", "pk-em-fail", { role: "note", text: words }), fig.querySelector(".pk-em-list"));
+}
 function initEstates() {
+  var turn = Promise.resolve();
   each(doc.querySelectorAll("figure.pk-estate"), function (fig) {
-    if (fig.classList.contains("pk-em-on") || fig.classList.contains("pk-es-on")) return;
-    var E = fig.querySelector("script.pk-es-data") ? estateSequence(fig) : fig.querySelector("script.pk-em-data") ? estateMap(fig) : null;
-    if (E) estates.push(E);
+    if (["pk-em-on", "pk-es-on", "pk-em-wait", "pk-em-failed"].some(function (c) { return fig.classList.contains(c); })) return;
+    var esData = fig.querySelector("script.pk-es-data"), script = esData || fig.querySelector("script.pk-em-data");
+    if (!script) return;
+    var got = emData(script);
+    got.then(null, function () {});   /* handled below, in page order; this keeps it from being reported unhandled meanwhile */
+    fig.classList.add("pk-em-wait");
+    fig.setAttribute("aria-busy", "true");
+    function done() { fig.classList.remove("pk-em-wait"); fig.removeAttribute("aria-busy"); }
+    turn = turn.then(function () { return got; }).then(function (D) {
+      done();
+      var E = esData ? estateSequence(fig, D) : estateMap(fig, D);
+      if (E) estates.push(E);
+    }, function () { done(); emFail(fig); }).then(null, function (x) {
+      /* A fault in building is thrown where the page's error reporting sees
+       * it, as it was before opening became asynchronous, and the next
+       * figure is still built. */
+      setTimeout(function () { throw x; });
+    });
   });
 }
 on("built", initEstates);

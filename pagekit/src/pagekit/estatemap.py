@@ -11,9 +11,10 @@ grid, searches, and opens any box for its detail: what it is, its software
 and how long that is supported, and how we know.
 
 `estatemap()` returns a ``<figure class="pk-estate">`` for a page's content:
-the model as JSON for the page's script, and every box as nested lists, which
-is what shows with scripting off and on paper. `estatemap_page()` returns a
-whole page that opens with the diagram filling the window.
+the model for the page's script (JSON, compressed: see `estate_data`), and
+every box as nested lists, which is what shows with scripting off and on
+paper. `estatemap_page()` returns a whole page that opens with the diagram
+filling the window.
 `estatemap_sequence()` and `estatemap_sequence_page()` draw the same model's
 flows and integrations one at a time as a sequence (a column per box on the
 path, an arrow per step), on a page of their own linked both ways with the
@@ -28,7 +29,9 @@ something that is not there. Every word a reader sees comes from the model's
 """
 from __future__ import annotations
 
+import base64
 import copy
+import gzip
 import html as _html
 import json
 import re
@@ -94,6 +97,7 @@ DEFAULT_TEXT: dict[str, Any] = {
     "toMapBox": "Show this on the estate map", "onMap": "on the map",
     "notNow": "Not at this point", "flowNotNow": "Not at the point in time chosen. It exists at: {states}.",
     "noFlows": "There are no flows or integrations to show.",
+    "cannotOpen": "This browser cannot open the interactive diagram. Everything it shows is in the lists below.",
 }
 
 #: How a support date colours a box's information mark. ``red`` is a date or
@@ -464,13 +468,39 @@ def check_estate(model: Mapping[str, Any], *, src_prov: SrcProv | None = None) -
     return sorted({s for b in index.values() for s in b.get("sw") or [] if s not in sw})
 
 
-def _json(data: Any) -> str:
-    """JSON safe to sit inside a script element: nothing in it can close the
-    element or open a comment, whatever the model's words hold."""
-    text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
-    for ch, sub in (("<", "\\u003c"), (">", "\\u003e"), ("&", "\\u0026"), ("\u2028", "\\u2028"), ("\u2029", "\\u2029")):
-        text = text.replace(ch, sub)
-    return text
+#: The type of the script element that carries a figure's model.
+DATA_TYPE = "application/gzip"
+#: Base64 characters per line of that element. Short enough that no line is
+#: one unbroken run a secret scanner reads as key material.
+DATA_LINE = 30
+_DATA_CLASS = {"map": "pk-em-data", "sequence": "pk-es-data"}
+
+
+def _packed(data: Any) -> str:
+    """The model as the page carries it: JSON, gzipped, then base64 in short
+    lines. Nothing in it can close the script element, whatever the model's
+    words hold, and the same model always gives the same bytes (no time in
+    the gzip header). The page's script opens it with the browser's own
+    ``DecompressionStream``."""
+    raw = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    text = base64.b64encode(gzip.compress(raw, compresslevel=9, mtime=0)).decode("ascii")
+    return "\n".join(text[i:i + DATA_LINE] for i in range(0, len(text), DATA_LINE))
+
+
+def _data_block(cls: str, data: Any) -> str:
+    return f'<script type="{DATA_TYPE}" class="{cls}">\n{_packed(data)}\n</script>'
+
+
+def estate_data(html: str, kind: str = "map") -> Any:
+    """The model the first estate map (``kind="map"``) or page of sequences
+    (``kind="sequence"``) in ``html`` carries for its script, decoded as the
+    browser decodes it; None when ``html`` has none. For tests and tools: the
+    page carries it compressed (gzip, then base64), because a large estate's
+    model is most of its page's weight."""
+    m = re.search(r'<script type="' + re.escape(DATA_TYPE) + '" class="' + _DATA_CLASS[kind] + r'">(.*?)</script>', html, re.S)
+    if not m:
+        return None
+    return json.loads(gzip.decompress(base64.b64decode("".join(m.group(1).split()), validate=True)).decode("utf-8"))
 
 
 def _date(d: Any, months: list[str]) -> str:
@@ -607,15 +637,21 @@ def estatemap(model: Mapping[str, Any], *, src_prov: SrcProv | None = None, iden
     ``sequence_href`` is the address of the page `estatemap_sequence_page`
     made from the same model (relative, or http or https; no ``#``): the
     flow list then links each flow to its sequence there. Without it, no
-    link is drawn."""
+    link is drawn.
+
+    The model travels compressed (`estate_data` reads it back) and the
+    page's script opens it with the browser's ``DecompressionStream``; a
+    browser without one shows ``text["cannotOpen"]`` in the figure and keeps
+    the lists, which hold every fact."""
     seq = _link_base(sequence_href, "sequence_href")
     pm = _prepared(model, src_prov)
     t = pm["text"]
     cap = (f'<figcaption class="pk-em-cap"><strong>{_e(pm.get("title") or "")}</strong>'
            + (f' <span>{_e(pm["lede"])}</span>' if pm.get("lede") else "")
            + (f' <span class="pk-em-asof">{_e(pm["asof"])}</span>' if pm.get("asof") else "") + "</figcaption>")
-    data = f'<script type="application/json" class="pk-em-data">{_json(pm)}</script>'
-    attrs = (' data-pk-fill="on"' if fill else "") + (f' data-em-seq="{_e(seq)}"' if seq else "")
+    data = _data_block(_DATA_CLASS["map"], pm)
+    attrs = ((' data-pk-fill="on"' if fill else "") + (f' data-em-seq="{_e(seq)}"' if seq else "")
+             + (f' data-em-fail="{_e(t["cannotOpen"])}"' if t.get("cannotOpen") else ""))
     label = _e(pm.get("title") or t["aboutTitle"])
     return (f'<figure class="pk-estate" id="{_e(ident)}" aria-label="{label}" data-pk-copy="off" '
             f'data-pk-motion="off" data-pk-link="off"{attrs}>{cap}{_outline(pm, seq)}{data}</figure>')
@@ -788,7 +824,7 @@ def estatemap_sequence(model: Mapping[str, Any], *, src_prov: SrcProv | None = N
     (``#s=…&f=…&n=…``). Without it, no link is drawn. ``fill`` opens the
     figure filling the window. With scripting off every flow's steps show as
     lists; on paper and on a phone the chosen flow shows as a list of its
-    steps."""
+    steps. Its data travels compressed, as `estatemap`'s does."""
     pm = _prepared(model, src_prov)
     base = _link_base(map_href, "map_href")
     t = pm["text"]
@@ -796,8 +832,9 @@ def estatemap_sequence(model: Mapping[str, Any], *, src_prov: SrcProv | None = N
     cap = (f'<figcaption class="pk-em-cap"><strong>{_e(pm.get("title") or "")}</strong>'
            f' <span>{_e(t["seqTitle"])}</span>'
            + (f' <span class="pk-em-asof">{_e(pm["asof"])}</span>' if pm.get("asof") else "") + "</figcaption>")
-    data = f'<script type="application/json" class="pk-es-data">{_json(sm)}</script>'
-    attrs = (' data-pk-fill="on"' if fill else "") + (f' data-em-map="{_e(base)}"' if base else "")
+    data = _data_block(_DATA_CLASS["sequence"], sm)
+    attrs = ((' data-pk-fill="on"' if fill else "") + (f' data-em-map="{_e(base)}"' if base else "")
+             + (f' data-em-fail="{_e(t["cannotOpen"])}"' if t.get("cannotOpen") else ""))
     label = _e(f'{pm["title"]}: {t["seqTitle"]}' if pm.get("title") else t["seqTitle"])
     return (f'<figure class="pk-estate pk-em-seqfig" id="{_e(ident)}" aria-label="{label}" data-pk-copy="off" '
             f'data-pk-motion="off" data-pk-link="off"{attrs}>{cap}{_sequence_outline(pm, sm, base)}{data}</figure>')

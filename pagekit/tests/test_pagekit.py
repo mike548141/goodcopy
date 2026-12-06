@@ -1047,11 +1047,52 @@ def test_check_lists_every_offence_at_once_and_sees_provenance_from_sources():
 
 def test_an_estate_map_embeds_its_model_so_nothing_in_it_can_close_the_script():
     fig = kit.estatemap(_estate(title="A </script><script>alert(1)</script> & \u2028 <!--"), ident="e")
-    data = fig.split('<script type="application/json" class="pk-em-data">')[1].split("</script>")[0]
-    assert "<" not in data and ">" not in data and "&" not in data and "\u2028" not in data
-    assert json.loads(data)["title"] == "A </script><script>alert(1)</script> & \u2028 <!--"
+    data = fig.split('<script type="application/gzip" class="pk-em-data">')[1].split("</script>")[0]
+    assert re.fullmatch(r"[A-Za-z0-9+/=\n]+", data), "base64 only"
+    assert kit.estate_data(fig)["title"] == "A </script><script>alert(1)</script> & \u2028 <!--"
     assert fig.count("</script>") == 1
     assert "<script>alert" not in fig
+
+
+def test_an_estate_map_carries_its_model_compressed_and_the_same_every_time():
+    from pagekit.estatemap import DATA_LINE
+    model = _estate()
+    fig = kit.estatemap(model, ident="e")
+    assert kit.estate_data(fig) == json.loads(json.dumps(kit.prepare_estate(model), ensure_ascii=False))
+    assert kit.estatemap(model, ident="e") == fig, "no time in the gzip header, so a re-render is byte-for-byte"
+    data = fig.split('class="pk-em-data">')[1].split("</script>")[0].strip().split("\n")
+    assert max(len(line) for line in data) <= DATA_LINE < 32, "no line a secret scanner reads as one key"
+    assert kit.estate_data("<p>none</p>") is None and kit.estate_data(fig, "sequence") is None
+
+
+def test_an_estate_figure_says_in_the_model_s_words_when_its_data_cannot_be_opened():
+    from pagekit.estatemap import DEFAULT_TEXT
+    assert f'data-em-fail="{DEFAULT_TEXT["cannotOpen"]}"' in kit.estatemap(_estate())
+    words = {"cannotOpen": "Use a newer browser & the lists"}
+    for fig in (kit.estatemap(_estate(text=words)), kit.estatemap_sequence(_estate(text=words))):
+        assert 'data-em-fail="Use a newer browser &amp; the lists"' in fig
+    assert "data-em-fail" not in kit.estatemap(_estate(text={"cannotOpen": ""}))
+
+
+def test_the_script_opens_the_model_as_python_wrote_it():
+    """kit.js's own emData, run in node (which has DecompressionStream as
+    the browsers do), gives back the model the figure was built from."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("no node here; the probe opens it in real engines")
+    js = (ROOT / "src/pagekit/kit.js").read_text(encoding="utf-8")
+    fn = re.search(r"^function emData\(script\) \{\n.*?^\}\n", js, re.S | re.M)
+    assert fn, "emData is where the script opens the model"
+    model = _estate(title="Ā \u2028 </script> & ✓")
+    fig = kit.estatemap(model, ident="e")
+    block = fig.split('class="pk-em-data">')[1].split("</script>")[0]
+    code = (fn.group(0) + "emData({ textContent: " + json.dumps(block) + " })"
+            ".then(function (d) { process.stdout.write(JSON.stringify(d)); }, function (e) { console.error(e); process.exit(3); });")
+    out = subprocess.run([node, "-e", code], capture_output=True, text=True, encoding="utf-8")
+    assert out.returncode == 0, out.stderr
+    assert json.loads(out.stdout) == kit.estate_data(fig)
+    gone = subprocess.run([node, "-e", "delete globalThis.DecompressionStream;" + code], capture_output=True, text=True)
+    assert gone.returncode == 3 and "DecompressionStream" in gone.stderr, "no DecompressionStream: refused, so the figure keeps its lists"
 
 
 def test_an_estate_map_fills_its_words_from_defaults_and_takes_the_models():
@@ -1070,7 +1111,7 @@ def test_an_estate_map_fills_its_words_from_defaults_and_takes_the_models():
 
 def test_an_estate_map_lists_every_box_and_flow_for_scripting_off_and_print():
     fig = kit.estatemap(_estate(), ident="e")
-    lists = fig.split('<div class="pk-em-list">')[1].split('<script type="application/json"')[0]
+    lists = fig.split('<div class="pk-em-list">')[1].split('<script type="application/gzip"')[0]
     pm = kit.prepare_estate(_estate())
     boxes = [b for b in _boxes_of(pm) if b.get("kind") != "layer"]
     for b in boxes:
@@ -1177,7 +1218,7 @@ def test_the_estate_page_builds_and_passes_both_checks(tmp_path):
 # ── an estate map's flows as sequences, on a page of their own ─────────────
 
 def _seq_data(fig):
-    return json.loads(fig.split('<script type="application/json" class="pk-es-data">')[1].split("</script>")[0])
+    return kit.estate_data(fig, "sequence")
 
 
 def test_a_sequence_page_carries_the_flows_and_only_the_boxes_their_steps_name():
@@ -1196,14 +1237,15 @@ def test_a_sequence_page_carries_the_flows_and_only_the_boxes_their_steps_name()
 
 def test_a_sequence_page_embeds_its_model_so_nothing_in_it_can_close_the_script():
     fig = kit.estatemap_sequence(_estate(title="A </script><script>alert(1)</script> & \u2028 <!--"), ident="s")
-    data = fig.split('<script type="application/json" class="pk-es-data">')[1].split("</script>")[0]
-    assert "<" not in data and ">" not in data and "&" not in data and "\u2028" not in data
+    data = fig.split('<script type="application/gzip" class="pk-es-data">')[1].split("</script>")[0]
+    assert re.fullmatch(r"[A-Za-z0-9+/=\n]+", data), "base64 only"
+    assert _seq_data(fig)["title"] == "A </script><script>alert(1)</script> & \u2028 <!--"
     assert fig.count("</script>") == 1 and "<script>alert" not in fig
 
 
 def test_a_sequence_page_lists_every_flow_s_steps_for_scripting_off():
     fig = kit.estatemap_sequence(_estate(), ident="s")
-    lists = fig.split('<div class="pk-em-list">')[1].split('<script type="application/json"')[0]
+    lists = fig.split('<div class="pk-em-list">')[1].split('<script type="application/gzip"')[0]
     assert lists.index("Journey: An order") < lists.index("Stock feed") < lists.index("Returns"), "flows, then integrations"
     assert '<p class="pk-em-lhead">Flows (1)</p>' in lists and '<p class="pk-em-lhead">Integrations (2)</p>' in lists
     assert "Stored <span" in lists and "(Shop → Server)" in lists and "Written" in lists

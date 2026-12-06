@@ -23,8 +23,9 @@ integrations drawn over it, and each box's detail on demand
 (``estatemap_page(model)`` makes a whole page of one).
 ``estatemap_sequence_page(model)`` makes a page of the same model's flows and
 integrations, each drawn as a sequence, linked both ways with the map's page.
-``prepare_estate`` gives the model as the page draws it, and ``check_estate``
-refuses one that names what is not there.
+``prepare_estate`` gives the model as the page draws it, ``check_estate``
+refuses one that names what is not there, and ``estate_data`` reads back the
+model a built page carries (compressed, for the page's script).
 
 ``check(html)`` reports anything that would stop a page travelling as one
 file: an external script, style, font or picture, a missing or late character
@@ -59,6 +60,7 @@ from typing import Any
 
 from .estatemap import EstateModelError as EstateModelError
 from .estatemap import check_estate as check_estate
+from .estatemap import estate_data as estate_data
 from .estatemap import estatemap as estatemap
 from .estatemap import estatemap_page as estatemap_page
 from .estatemap import estatemap_sequence as estatemap_sequence

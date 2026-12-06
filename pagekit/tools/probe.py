@@ -23,7 +23,8 @@ exercises the features the page has (parts, long tables, pinned headings,
 links into hidden places, charts that draw when seen, copying a table or a
 diagram out and a link to a section (by real mouse clicks), tabs within a
 section (by real clicks and keys), the title block one part at a time, an
-estate map (every layer, point in time, flow, overlay, search and detail),
+estate map (every layer, point in time, flow, overlay, search and detail,
+and its lists with a note when the browser cannot open its model),
 a page of an estate map's flows as sequences (every flow, the point in time,
 the links to and from the map),
 showing items by level (by real clicks and keys), defined terms, a link arriving
@@ -805,15 +806,24 @@ def map_checks(pg, frame, mode: str) -> list:
     return out
 
 
+# An estate map's model travels gzipped and in base64 (pagekit.estatemap), as
+# the page's script reads it; the checks open it the same way.
+MODEL = r"""const pkModel = async s => { const b = atob(s.textContent.replace(/\s+/g, ''));
+  const u = Uint8Array.from(b, c => c.charCodeAt(0));
+  return JSON.parse(await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).text()); };"""
+# The estate figures have opened their models (or failed to): until then the
+# lists stand in for the diagram.
+ESTATE_READY = """() => ![...document.querySelectorAll('figure.pk-estate')].some(f => f.classList.contains('pk-em-wait'))"""
+
 # An estate map: the diagram replaces the lists, and every control does what it
 # says. Each step reads the page's own model, so any estate map can be probed.
-ESTATE = r"""async () => { const d = document, wait = ms => new Promise(r => setTimeout(r, ms)), out = [];
+ESTATE = r"""async () => { const d = document, wait = ms => new Promise(r => setTimeout(r, ms)), out = []; @MODEL@
   const add = (n, ok, det) => out.push([n, !!ok, det || '']);
   const f = d.querySelector('figure.pk-estate:not(.pk-em-seqfig)');
   if (!f) return null;
   const part = f.closest('.pk-part');
   if (part && part.hidden) { const a = [...d.querySelectorAll('.pk-panel .pk-a1')].find(l => (l.getAttribute('href') || l.getAttribute('data-pk-href')) === '#' + part.id); if (a) { a.click(); await wait(300); } }
-  const M = JSON.parse(f.querySelector('script.pk-em-data').textContent);
+  const M = await pkModel(f.querySelector('script.pk-em-data'));
   const app = f.querySelector('.pk-em-app'), list = f.querySelector('.pk-em-list');
   const seen = e => !!e && e.getClientRects().length > 0 && e.getBoundingClientRect().height > 0;
   if (innerWidth <= 640) { add('on a phone the estate map shows as lists', seen(list) && !seen(app)); return out; }
@@ -1016,7 +1026,11 @@ ESTATE_PRINT = r"""() => { const f = document.querySelector('figure.pk-estate:no
   return [seen(f.querySelector('.pk-em-list')), !seen(f.querySelector('.pk-em-app'))]; }"""
 
 
+ESTATE = ESTATE.replace("@MODEL@", MODEL)
+
+
 def estate_checks(pg, frame, mode: str) -> list:
+    frame.wait_for_function(ESTATE_READY, timeout=5000)
     out = frame.evaluate(ESTATE)
     if not out:
         return []
@@ -1032,11 +1046,11 @@ def estate_checks(pg, frame, mode: str) -> list:
 # lists, each flow draws a column per box on its path and an arrow per step,
 # the drawing reads the point in time, and every column and step links to its
 # box on the map. Each step reads the page's own model.
-SEQUENCE = r"""async () => { const d = document, wait = ms => new Promise(r => setTimeout(r, ms)), out = [];
+SEQUENCE = r"""async () => { const d = document, wait = ms => new Promise(r => setTimeout(r, ms)), out = []; @MODEL@
   const add = (n, ok, det) => out.push([n, !!ok, det || '']);
   const f = d.querySelector('figure.pk-em-seqfig');
   if (!f) return null;
-  const M = JSON.parse(f.querySelector('script.pk-es-data').textContent), T = M.text || {};
+  const M = await pkModel(f.querySelector('script.pk-es-data')), T = M.text || {};
   const app = f.querySelector('.pk-em-app'), list = f.querySelector('.pk-em-list'), canvas = f.querySelector('.pk-es-canvas');
   const seen = e => !!e && e.getClientRects().length > 0 && e.getBoundingClientRect().height > 0;
   const sel = f.querySelector('[data-em="flow"]'), base = f.getAttribute('data-em-map');
@@ -1127,8 +1141,8 @@ SEQUENCE_PRINT = r"""() => { const f = document.querySelector('figure.pk-em-seqf
   const seen = e => !!e && e.getClientRects().length > 0 && e.getBoundingClientRect().height > 0;
   return [seen(f.querySelector('.pk-es-steps ol.pk-em-path')), seen(f.querySelector('.pk-es-title')),
           !seen(f.querySelector('.pk-es-canvas')), !seen(f.querySelector('.pk-em-ctl'))]; }"""
-SEQUENCE_OPEN = r"""() => { const f = document.querySelector('figure.pk-em-seqfig'); if (!f) return null;
-  const M = JSON.parse(f.querySelector('script.pk-es-data').textContent);
+SEQUENCE_OPEN = r"""async () => { const f = document.querySelector('figure.pk-em-seqfig'); if (!f) return null; @MODEL@
+  const M = await pkModel(f.querySelector('script.pk-es-data'));
   const fl = M.flows.filter(x => x.in && x.in.length && x.in[0] !== M.states[0].id)[0] || M.flows[0];
   const st = (fl.in || M.states.map(s => s.id)).slice(-1)[0];
   const node = fl.hops[fl.hops.length - 1].node;
@@ -1142,7 +1156,12 @@ MAP_READ = r"""() => { const f = document.querySelector('figure.pk-estate:not(.p
           hops: f.querySelectorAll('.pk-em-hop').length, link: link && !link.hidden ? link.getAttribute('href') : null}; }"""
 
 
+SEQUENCE = SEQUENCE.replace("@MODEL@", MODEL)
+SEQUENCE_OPEN = SEQUENCE_OPEN.replace("@MODEL@", MODEL)
+
+
 def sequence_checks(pg, frame, mode: str) -> list:
+    frame.wait_for_function(ESTATE_READY, timeout=5000)
     out = frame.evaluate(SEQUENCE)
     if not out:
         return []
@@ -1158,6 +1177,7 @@ def sequence_checks(pg, frame, mode: str) -> list:
     pg.goto(f"{here}#s={want['state']}&f={want['flow']}")
     pg.reload()
     pg.wait_for_timeout(600)
+    pg.wait_for_function(ESTATE_READY, timeout=5000)
     got = frame.evaluate(SEQUENCE_READ)
     out.append(["the page opens at the point in time and flow its address names",
                 got["flow"] == want["flow"] and got["state"] == want["state"], f"{got['flow']} at {got['state']}"])
@@ -1171,6 +1191,7 @@ def sequence_checks(pg, frame, mode: str) -> list:
             return out
         pg.wait_for_load_state()
         pg.wait_for_timeout(1500)
+        pg.wait_for_function(ESTATE_READY, timeout=5000)
         m = pg.evaluate(MAP_READ) or {}
         label = m.get("pane", "")
         out.append(["a column opens the map at its box, with the flow drawn and its path marked",
@@ -1181,6 +1202,34 @@ def sequence_checks(pg, frame, mode: str) -> list:
         pg.go_back()
         pg.wait_for_timeout(400)
     return out
+
+
+# A browser that cannot open the model (no DecompressionStream) keeps every
+# estate figure's lists, which hold every fact, and says why above them.
+ESTATE_FALLBACK = r"""() => { const figs = [...document.querySelectorAll('figure.pk-estate')]; if (!figs.length) return null;
+  const seen = e => !!e && e.getClientRects().length > 0 && e.getBoundingClientRect().height > 0;
+  return figs.map(f => { const note = f.querySelector(':scope > .pk-em-fail');
+    return {failed: f.classList.contains('pk-em-failed'), busy: f.hasAttribute('aria-busy'), app: !!f.querySelector('.pk-em-app'),
+            lists: seen(f.querySelector(':scope > .pk-em-list')), note: !!note && seen(note) && note.textContent === f.getAttribute('data-em-fail')}; }); }"""
+
+
+def estate_fallback_checks(browser, page_path: Path, width: int, height: int) -> list:
+    ctx = browser.new_context(viewport={"width": width, "height": height})
+    ctx.add_init_script("delete window.DecompressionStream;")
+    pg = ctx.new_page()
+    errors: list[str] = []
+    pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg.goto(page_path.resolve().as_uri())
+    try:
+        pg.wait_for_function(ESTATE_READY, timeout=5000)
+        figs = pg.evaluate(ESTATE_FALLBACK)
+    finally:
+        ctx.close()
+    if not figs:
+        return []
+    ok = all(f["failed"] and not f["busy"] and not f["app"] and f["lists"] and f["note"] for f in figs)
+    return [["without DecompressionStream every estate figure keeps its lists and says why", ok and not errors,
+             (errors[0][:120] if errors else "") or str(figs)[:160]]]
 
 
 # The title block, one part at a time: whole with the first part, the title
@@ -1497,6 +1546,10 @@ def run(page_path: Path, shots: Path | None, chromium: str | None, webkit: str |
                         n = sp.evaluate("document.querySelectorAll('.pk-mo').length")
                         checks.append(["no motion when the reader asks for less", n == 0, f"{n} moving"])
                         still.close()
+                        try:
+                            checks += estate_fallback_checks(browser, page_path, width, height)
+                        except Exception as e:
+                            checks.append(["an estate map without DecompressionStream", False, str(e).splitlines()[0][:160]])
                     if shots and width == 1440 and mode == "direct":
                         pg.evaluate("window.scrollTo(0,0)")
                         frame.evaluate("document.documentElement.setAttribute('data-theme','dark')")

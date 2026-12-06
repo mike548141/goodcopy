@@ -307,6 +307,20 @@ to add a feature, are in `docs/optional-features.md`.
   from repeating one line for every box. The diagram's script reads the
   model, never the lists.
 
+  The model travels compressed, since on a large estate it is most of the
+  page's weight: JSON, gzipped with no time in the header (the same model
+  gives the same bytes), then base64 in lines of thirty characters, short
+  enough that a secret scanner does not read a line as key material. The
+  script opens it with the browser's own `DecompressionStream` (every
+  current engine; Safari from 16.4), which needs no origin, so the page
+  works opened from a file and in a sandboxed viewer's frame. Opening takes
+  a moment: until it is done the lists stay hidden on a wide screen, and the
+  address (`#s=…&f=…&n=…`) is read once the model has opened. A browser that
+  cannot open the model keeps the lists, which hold every fact, and says so
+  above them (`text.cannotOpen`; empty for none). `estate_data(html)` (or
+  `estate_data(html, "sequence")`) gives back the model a built page
+  carries, as the browser reads it, for tests and tools.
+
   `estatemap_sequence_page(model, map_href=…)` draws the same model's flows
   and integrations on a page of their own, one at a time, as a sequence: a
   column for each box on the path, in the order the path first reaches it,
@@ -414,5 +428,8 @@ The probe uses Playwright's builds of both, not the installed browsers.
   screen. Test `details:not([open])` as well.
 - A probe check that reads whether something shows only when pointed at must
   move the mouse off the page first: an earlier check may have left it there.
+- An estate figure is built only after its model has been opened, which is
+  asynchronous: a check waits until no figure is marked `pk-em-wait`, and
+  reads the model the way the page does (gzip, then base64), never as JSON.
 - A caller that stamps a published date should compare `fingerprint()` before
   and after a kit change, so a change of look never moves a date.

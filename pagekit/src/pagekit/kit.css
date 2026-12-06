@@ -438,6 +438,12 @@ button.pk-inpane { font: inherit; color: var(--pk-accent); background: none; bor
 .pk-em-lmeta { display: block; }
 .pk-em-ltag { display: inline-block; font-size: .78em; font-weight: 700; border: 1px solid var(--em-line); border-radius: 4px; padding: 0 5px; margin-left: 4px; }
 .pk-estate.pk-em-on > .pk-em-cap, .pk-estate.pk-em-on > .pk-em-list { display: none; }
+/* While the model opens the lists stay hidden (not on a phone or paper, below),
+   so they do not flash before the diagram; a model that cannot be opened says
+   so above them. */
+.pk-estate.pk-em-wait > .pk-em-list { display: none; }
+.pk-em-fail { margin: .4rem 0 .75rem; padding: .5rem .75rem; border-left: 4px solid var(--em-line); background: var(--em-bg); color: var(--em-ink); }
+@media print { .pk-em-fail { display: none; } }
 .pk-em-app { display: flex; height: calc(100vh - 48px); min-height: 520px; border: 1px solid var(--em-line); border-radius: 10px; overflow: hidden;
   background: var(--em-bg); color: var(--em-ink); font-size: 14px; line-height: 1.35; text-align: left; }
 /* No weight of its own, so each control's own size and face (a row label,
@@ -675,13 +681,13 @@ html.pk-em-fill, html.pk-em-fill body { overflow: hidden; }
 }
 @media (max-width: 640px) {
   .pk-estate.pk-em-on > .pk-em-app { display: none; }
-  .pk-estate.pk-em-on > .pk-em-cap, .pk-estate.pk-em-on > .pk-em-list { display: block; }
+  .pk-estate.pk-em-on > .pk-em-cap, .pk-estate.pk-em-on > .pk-em-list, .pk-estate.pk-em-wait > .pk-em-list { display: block; }
   .pk-em-filled { position: static; }
   html.pk-em-fill, html.pk-em-fill body { overflow: visible; }
 }
 @media print {
   .pk-estate.pk-em-on > .pk-em-app { display: none !important; }
-  .pk-estate.pk-em-on > .pk-em-cap, .pk-estate.pk-em-on > .pk-em-list { display: block !important; }
+  .pk-estate.pk-em-on > .pk-em-cap, .pk-estate.pk-em-on > .pk-em-list, .pk-estate.pk-em-wait > .pk-em-list { display: block !important; }
   .pk-em-filled { position: static !important; }
   html.pk-em-fill, html.pk-em-fill body { overflow: visible !important; }
 }
