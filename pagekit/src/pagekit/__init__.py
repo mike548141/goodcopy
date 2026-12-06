@@ -17,6 +17,13 @@ content uses (``FEATURES``, found by ``features_needed``).
 coastlines from the bundled atlas, a labelled dot per place, and each place's
 detail shown when the reader points at it or selects it.
 
+``estatemap(model)`` draws an estate map for a page's content: places as
+columns, layers as rows, points in time to step through, flows and
+integrations drawn over it, and each box's detail on demand
+(``estatemap_page(model)`` makes a whole page of one). ``prepare_estate``
+gives the model as the page draws it, and ``check_estate`` refuses one that
+names what is not there.
+
 ``check(html)`` reports anything that would stop a page travelling as one
 file: an external script, style, font or picture, a missing or late character
 set, a missing language, text that is not in composed Unicode form (macrons
@@ -48,6 +55,11 @@ from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
+from .estatemap import EstateModelError as EstateModelError
+from .estatemap import check_estate as check_estate
+from .estatemap import estatemap as estatemap
+from .estatemap import estatemap_page as estatemap_page
+from .estatemap import prepare_estate as prepare_estate
 from .geomap import geomap as geomap
 from .geomap import land as land
 
@@ -288,6 +300,7 @@ FEATURES: dict[str, tuple[str, ...]] = {
     "copy-blocks": ("clipboard",),
     "section-links": ("clipboard",),
     "map": (),
+    "estate-map": (),
 }
 #: Parts that several features use: a table's cells read as text, the side
 #: pane, and the copy command with its notice. Each comes in once, with
@@ -431,6 +444,8 @@ class _Uses(HTMLParser):
             self.found.add("level-filter")
         if tag == "figure" and "pk-map" in cls:
             self.found.add("map")
+        if tag == "figure" and "pk-estate" in cls:
+            self.found.add("estate-map")
         if "pk-tabs" in cls:
             rec.update(kind="tabs", panes=0)
         if "pk-tab" in cls and self.stack and self.stack[-1][3].get("kind") == "tabs":

@@ -22,7 +22,8 @@ and at a laptop width and a phone width. It records every script error, then
 exercises the features the page has (parts, long tables, pinned headings,
 links into hidden places, charts that draw when seen, copying a table or a
 diagram out and a link to a section (by real mouse clicks), tabs within a
-section (by real clicks and keys), the title block one part at a time,
+section (by real clicks and keys), the title block one part at a time, an
+estate map (every layer, point in time, flow, overlay, search and detail),
 showing items by level (by real clicks and keys), defined terms, a link arriving
 into a closed section, the theme switch, reduced motion, print) and checks each did what
 it should. Screenshots go to ``--shots``.
@@ -275,7 +276,7 @@ FOOTPRINT = r"""async () => {
   const has = s => !!d.querySelector(s);
   const marks = {'tabs': '.pk-tablist', 'level-filter': '.pk-levelbar', 'long-tables': '.pk-morebar', 'pinned-headings': '.pk-float',
     'charts': '.pk-mo', 'copy-out': '.pk-copybtn', 'copy-blocks': '.pk-blockcopy', 'section-links': '.pk-linkbtn',
-    'cards': 'a.pk-ref[data-pk-title]', 'map': '.pk-map-on'};
+    'cards': 'a.pk-ref[data-pk-title]', 'map': '.pk-map-on', 'estate-map': '.pk-em-on'};
   const acted = Object.keys(marks).filter(k => has(marks[k]));
   if (!acted.includes('cards') && has('#pk-refdata') && has('a.pk-ref[data-pk-ref]') && !has('a.pk-ref[title]'))
     acted.push('cards');
@@ -801,6 +802,154 @@ def map_checks(pg, frame, mode: str) -> list:
     return out
 
 
+# An estate map: the diagram replaces the lists, and every control does what it
+# says. Each step reads the page's own model, so any estate map can be probed.
+ESTATE = r"""async () => { const d = document, wait = ms => new Promise(r => setTimeout(r, ms)), out = [];
+  const add = (n, ok, det) => out.push([n, !!ok, det || '']);
+  const f = d.querySelector('figure.pk-estate');
+  if (!f) return null;
+  const part = f.closest('.pk-part');
+  if (part && part.hidden) { const a = [...d.querySelectorAll('.pk-panel .pk-a1')].find(l => (l.getAttribute('href') || l.getAttribute('data-pk-href')) === '#' + part.id); if (a) { a.click(); await wait(300); } }
+  const M = JSON.parse(f.querySelector('script.pk-em-data').textContent);
+  const app = f.querySelector('.pk-em-app'), list = f.querySelector('.pk-em-list');
+  const seen = e => !!e && e.getClientRects().length > 0 && e.getBoundingClientRect().height > 0;
+  if (innerWidth <= 640) { add('on a phone the estate map shows as lists', seen(list) && !seen(app)); return out; }
+  add('the estate map replaces its lists with the diagram', f.classList.contains('pk-em-on') && seen(app) && !seen(list));
+  const asof = f.querySelectorAll('.pk-em-asof');
+  add('an as-of line shows only when the model has one', M.asof ? [...asof].some(seen) : asof.length === 0, M.asof ? 'model has one' : 'model has none');
+  if (f.classList.contains('pk-em-filled')) { const r = f.getBoundingClientRect();
+    add('a page of one estate map gives it the window', r.left <= 0.5 && Math.abs(r.width - innerWidth) <= 1 && r.height >= innerHeight - 60, Math.round(r.width) + ' x ' + Math.round(r.height)); }
+  const grid = f.querySelector('.pk-em-grid'), em = k => f.querySelector('[data-em="' + k + '"]');
+  em('openall').click(); await wait(200);
+  const rows = [...grid.querySelectorAll('.pk-em-rowlab')], folded = grid.querySelectorAll('.pk-em-cell.pk-em-folded, .pk-em-env.pk-em-folded');
+  add('every layer opens', rows.length && rows.every(r => r.getAttribute('aria-expanded') === 'true') && folded.length === 0, rows.length + ' rows; ' + folded.length + ' still folded');
+  const byRow = {};
+  for (const e of grid.children) { const r = e.style.gridRow; if (!r || !seen(e)) continue;
+    (byRow[r] = byRow[r] || { lab: [], rest: [] })[e.style.gridColumn === '1' ? 'lab' : 'rest'].push(e.getBoundingClientRect()); }
+  const bare = Object.keys(byRow).filter(r => { const o = byRow[r]; if (!o.rest.length) return false;
+    const top = Math.min(...o.rest.map(x => x.top)), bot = Math.max(...o.rest.map(x => x.bottom));
+    return !o.lab.some(x => x.top <= top + 1 && x.bottom >= bot - 1); });
+  const loose = [...grid.children].filter(e => e.style.gridColumn === '1' && getComputedStyle(e).position !== 'sticky');
+  add('the label column covers every row in full, so boxes scrolled sideways pass under it', !bare.length && !loose.length,
+      Object.keys(byRow).length + ' rows' + (bare.length ? '; uncovered rows ' + bare.join(', ') : '') + (loose.length ? '; ' + loose.length + ' not sticky' : ''));
+  const chevs = [...f.querySelectorAll('.pk-em-chev')].filter(seen).map(c => parseFloat(getComputedStyle(c).fontSize));
+  add('the fold marks are large enough to read', chevs.length && chevs.every(z => z >= 18 && z <= 20), chevs.length + ' marks, ' + Math.min(...chevs) + '-' + Math.max(...chevs) + 'px');
+  const rl = rows[0]; rl.click(); await wait(150);
+  const r0 = grid.querySelector('[data-row="' + rl.getAttribute('data-row') + '"]');
+  add('a layer folds from its row label', r0.getAttribute('aria-expanded') === 'false' && grid.querySelectorAll('.pk-em-cell.pk-em-folded').length > 0, r0.getAttribute('data-row'));
+  r0.click(); await wait(150);
+  let marks = 0, states = 0;
+  for (const s of M.states) {
+    f.querySelector('[data-em-state="' + s.id + '"]').click(); await wait(150);
+    const box = f.querySelector('[data-em="statebox"]').textContent;
+    const on = f.querySelector('[data-em-state="' + s.id + '"]').getAttribute('aria-pressed') === 'true';
+    if (on && box.includes(s.label || s.short) && grid.querySelectorAll('.pk-em-node').length) states++;
+    marks += grid.querySelectorAll('.pk-em-is-new, .pk-em-is-go, .pk-em-is-gone, .pk-em-is-chg').length;
+  }
+  add('each point in time shows its own boxes', states === M.states.length, states + ' of ' + M.states.length);
+  if (M.states.length > 1) add('changes between points in time are marked', marks > 0, marks + ' marked');
+  if (M.states.length > 1) {
+    const s0 = M.states[0].id, s1 = M.states[1].id, lives = (n, st) => !n.in || n.in.includes(st);
+    const holds = (n, st) => (n.children || []).some(k => k.kind === 'layer' || k.kind === 'env' ? holds(k, st) : lives(k, st));
+    const filled = (pl, st) => lives(pl, st) && (pl.children || []).some(k => k.kind === 'layer' && holds(k, st));
+    const late = (M.places || []).filter(pl => !filled(pl, s0) && filled(pl, s1));
+    if (late.length) {
+      const drawn = async st => { f.querySelector('[data-em-state="' + st + '"]').click(); await wait(150);
+        return [...grid.querySelectorAll('.pk-em-place')].map(e => e.getAttribute('data-id')); };
+      const first = await drawn(s0), second = await drawn(s1);
+      const ok = second.length > first.length && late.every(pl => !first.includes(pl.id) && second.includes(pl.id));
+      add('a place with nothing shown takes no column until a point in time shows something in it', ok,
+          first.length + ' columns, then ' + second.length + '; late: ' + late.map(pl => pl.id).join(', '));
+    }
+  }
+  f.querySelector('[data-em-state="' + M.states[0].id + '"]').click(); await wait(150);
+  const fsel = em('flow');
+  for (const fl of (M.flows || [])) {
+    const st = fl.in && fl.in.length ? fl.in[0] : M.states[0].id;
+    f.querySelector('[data-em-state="' + st + '"]').click(); await wait(120);
+    em('openall').click(); await wait(120);
+    fsel.value = fl.id; fsel.dispatchEvent(new Event('change', {bubbles: true})); await wait(250);
+    const lines = grid.querySelectorAll('.pk-em-flowlayer:not(.pk-em-integlayer) path.pk-em-fl:not(.pk-em-halo)').length;
+    const dots = grid.querySelectorAll('.pk-em-stepdot').length, items = f.querySelectorAll('.pk-em-pbd > ol.pk-em-path > li').length;
+    const places = [...grid.querySelectorAll('.pk-em-place')].map(p => [p, ...p.querySelectorAll(':scope > .pk-em-ph2')]).flat();
+    const full = places.every(e => getComputedStyle(e).opacity === '1');
+    const off = [...grid.querySelectorAll('.pk-em-node:not(.pk-em-path) > .pk-em-nh')].map(e => +getComputedStyle(e).opacity);
+    const readable = off.every(o => o >= 0.6 && o <= 0.65);
+    add('flow "' + fl.label + '" is drawn through its hops', dots >= 1 && (fl.hops.length < 2 || lines >= 1) && items === fl.hops.length,
+        lines + ' lines, ' + dots + ' step marks, ' + items + ' steps listed');
+    add('while "' + fl.label + '" is drawn the places keep full strength and other boxes stay readable', full && readable && off.length > 0,
+        places.length + ' place parts at full; ' + off.length + ' boxes dimmed to ' + [...new Set(off)].join('/'));
+    const drill = f.querySelector('.pk-em-pbd [data-drill]');
+    if (drill) { drill.click(); await wait(250);
+      const nums = [...grid.querySelectorAll('.pk-em-stepdot')].map(e => e.textContent).join(' ');
+      add('a step with steps inside opens into them', /\d\.1/.test(nums) && f.querySelectorAll('.pk-em-pbd ol.pk-em-path ol.pk-em-path li').length > 0, nums);
+      const again = f.querySelector('.pk-em-pbd [data-drill]'); if (again) { again.click(); await wait(150); } }
+  }
+  if (fsel) { fsel.value = ''; fsel.dispatchEvent(new Event('change', {bubbles: true})); await wait(150); }
+  f.querySelector('[data-em-state="' + M.states[0].id + '"]').click(); await wait(120);
+  em('openall').click(); await wait(120);
+  em('who').click(); await wait(150);
+  const runs = [...grid.querySelectorAll('.pk-em-runby')].filter(seen).length;
+  add('who runs it shows on the boxes', grid.classList.contains('pk-em-who') && runs > 0 === Object.keys(M.who_runs || {}).length > 0, runs + ' shown');
+  em('who').click(); await wait(120);
+  if (em('integ')) { em('integ').click(); await wait(200);
+    const n = +((grid.querySelector('.pk-em-integlayer') || {getAttribute: () => 0}).getAttribute('data-lines') || 0);
+    add('every integration is drawn', n > 0, n + ' lines'); em('integ').click(); await wait(120); }
+  const deep = [...grid.querySelectorAll('.pk-em-node .pk-em-node .pk-em-t')].map(e => e.lastChild && e.lastChild.textContent || '').find(t => /[a-z]{4,}/i.test(t));
+  em('foldall').click(); await wait(150);
+  if (deep) { const word = deep.match(/[a-z]{4,}/i)[0], q = em('q');
+    q.value = word; q.dispatchEvent(new Event('input', {bubbles: true})); await wait(450);
+    const hits = [...grid.querySelectorAll('.pk-em-match')], dim = [...grid.querySelectorAll('.pk-em-nomatch > .pk-em-nh')].map(e => +getComputedStyle(e).opacity);
+    add('finding opens what holds a match, marks it and dims the rest', hits.length > 0 && hits.every(seen) && dim.every(o => o < 1),
+        word + ': ' + hits.length + ' found, ' + dim.length + ' dimmed');
+    q.value = ''; q.dispatchEvent(new Event('input', {bubbles: true})); await wait(350); }
+  if (em('mode')) { const sel = em('mode'), opts = [...sel.options].map(o => o.value).filter(Boolean);
+    const want = opts[opts.length - 1]; em('openall').click(); await wait(100);
+    sel.value = want; sel.dispatchEvent(new Event('change', {bubbles: true})); await wait(200);
+    const groups = grid.querySelectorAll('.pk-em-node[data-id*="/' + want + '/"]').length;
+    add('a layer regroups', groups > 0, want + ': ' + groups + ' groups');
+    sel.value = opts[0]; sel.dispatchEvent(new Event('change', {bubbles: true})); await wait(150); }
+  em('openall').click(); await wait(150);
+  const info = [...grid.querySelectorAll('.pk-em-node > .pk-em-nh > .pk-em-info')].find(b => {
+    const id = b.closest('[data-id]').getAttribute('data-id'); const walk = ns => ns.some(x => (x.id === id && (x.prov || []).length) || walk(x.children || [])); return walk(M.places); });
+  if (info) { const id = info.closest('[data-id]').getAttribute('data-id'); info.click(); await wait(250);
+    const panel = f.querySelector('.pk-em-panel'), title = f.querySelector('.pk-em-ph').textContent;
+    add('a box opens its detail', seen(panel) && title.length > 0 && f.querySelector('.pk-em-statesrow'), id + ': ' + title);
+    const conf = panel.querySelector('.pk-em-conf[data-pop]');
+    if (conf) { conf.click(); await wait(200);
+      const pop = f.querySelector('.pk-em-pop');
+      add('how we know opens where it comes from', seen(pop) && pop.querySelectorAll('.pk-em-ps').length > 0 && conf.getAttribute('aria-expanded') === 'true',
+          [...pop.querySelectorAll('.pk-em-ps b')].map(b => b.textContent).join('; '));
+      pop.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true})); await wait(120);
+      add('Escape closes it', !seen(pop)); }
+    if (location.protocol === 'file:') add('the view is kept in the address', /(^|&)n=/.test(location.hash.slice(1)) && /(^|&)s=/.test(location.hash.slice(1)), location.hash); }
+  em('about').click(); await wait(150);
+  add('the sources and limits open', f.querySelector('.pk-em-ph').textContent.length > 0 && f.querySelector('.pk-em-pbd').textContent.length > 0);
+  f.querySelector('.pk-em-panel .pk-em-x').click(); await wait(120);
+  const geo = grid.querySelector('[data-geo]');
+  if (geo) { geo.click(); await wait(120); const g2 = grid.querySelector('[data-geo="' + geo.getAttribute('data-geo') + '"]');
+    add('a geography folds its places and hosting', g2.getAttribute('aria-expanded') === 'false'); g2.click(); await wait(100);
+    grid.querySelector('[data-geoall]').click(); await wait(120);
+    add('Hosting folds every geography at once', [...grid.querySelectorAll('[data-geo]')].every(b => b.getAttribute('aria-expanded') === 'false') && !grid.querySelector('.pk-em-place'));
+    grid.querySelector('[data-geoall]').click(); await wait(120); }
+  return out; }"""
+ESTATE_PRINT = r"""() => { const f = document.querySelector('figure.pk-estate'); if (!f) return null;
+  const seen = e => !!e && e.getClientRects().length > 0 && e.getBoundingClientRect().height > 0;
+  return [seen(f.querySelector('.pk-em-list')), !seen(f.querySelector('.pk-em-app'))]; }"""
+
+
+def estate_checks(pg, frame, mode: str) -> list:
+    out = frame.evaluate(ESTATE)
+    if not out:
+        return []
+    if mode == "direct" and (pg.viewport_size or {}).get("width", 1440) > 640:
+        pg.emulate_media(media="print")
+        s = frame.evaluate(ESTATE_PRINT)
+        pg.emulate_media(media="screen")
+        out.append(["on paper every box of the estate map prints as lists", all(s), str(s)])
+    return out
+
+
 # The title block, one part at a time: whole with the first part, the title
 # alone past it, whole again with every part shown and on paper; its words
 # are still found, and finding them shows the first part.
@@ -1080,6 +1229,10 @@ def run(page_path: Path, shots: Path | None, chromium: str | None, webkit: str |
                         checks += map_checks(pg, frame, mode)
                     except Exception as e:
                         checks.append(["a map of places", False, str(e).splitlines()[0][:160]])
+                    try:
+                        checks += estate_checks(pg, frame, mode)
+                    except Exception as e:
+                        checks.append(["an estate map", False, str(e).splitlines()[0][:160]])
                     try:
                         checks += hero_checks(pg, frame, mode)
                     except Exception as e:

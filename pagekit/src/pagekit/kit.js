@@ -2160,6 +2160,1171 @@ on("unprint", function () {
 });
 /* pk:end map */
 
+/* pk:feature estate-map */
+/* ── 14. An estate map: what runs where, layer by layer ───────────────────
+ * pagekit.estatemap writes a <figure class="pk-estate"> holding the model as
+ * JSON and the same boxes as nested lists. Here the lists make way for an
+ * interactive diagram: a column of controls, the grid (one column per place,
+ * grouped under its geography; one row per layer, the model's last layer at
+ * the top) and a side panel for a box's detail, a flow's steps or the
+ * sources. Each figure keeps its own state object (E below), as maps do.
+ *
+ * Rows, cells, environment sections, boxes and geographies each fold. A flow
+ * is shown in three steps: open what it passes through, mark the box that
+ * stands for each step on screen, then hand the marked steps to a view;
+ * "overlay" draws lines and numbered dots over the grid. Only the first
+ * estate map on a page writes its view into the address (s, f and n). */
+var estates = [];
+var EM_SVG = "http://www.w3.org/2000/svg";
+var EM_EVIDENCE = { unknown: 0, inferred: 1, records: 2, measured: 3 };
+var EM_SEV = ["none", "ok", "unknown", "amber", "red"];
+
+/* Icons drawn on one square viewBox, stroked in the text's colour. */
+var EM_ICONS = {
+  place: '<path d="M2 10l10-6.5L22 10"/><path d="M4 9v11.5h16V9"/><path d="M9.5 20.5v-6h5v6"/>',
+  cloud: '<path d="M7.2 19h9.9a4.2 4.2 0 0 0 .5-8.4 5.8 5.8 0 0 0-11.1 1.5A3.5 3.5 0 0 0 7.2 19z"/>',
+  saas: '<rect x="2.5" y="4" width="19" height="16" rx="2.2"/><path d="M2.5 8.6h19"/><circle cx="5.6" cy="6.3" r=".5"/><circle cx="8" cy="6.3" r=".5"/>',
+  server: '<rect x="4" y="2.8" width="16" height="5.4" rx="1.2"/><rect x="4" y="9.4" width="16" height="5.4" rx="1.2"/><rect x="4" y="16" width="16" height="5.4" rx="1.2"/><path d="M7.2 5.5h2.6M7.2 12.1h2.6M7.2 18.7h2.6"/>',
+  storage: '<ellipse cx="12" cy="5.6" rx="7.6" ry="2.6"/><ellipse cx="12" cy="12" rx="7.6" ry="2.6"/><ellipse cx="12" cy="18.4" rx="7.6" ry="2.6"/>',
+  db: '<ellipse cx="12" cy="5.4" rx="7.4" ry="2.7"/><path d="M4.6 5.4v13.2M19.4 5.4v13.2"/><path d="M4.6 18.6a7.4 2.7 0 0 0 14.8 0"/>',
+  net: '<rect x="2.4" y="8.2" width="19.2" height="7.6" rx="1.6"/><path d="M5.8 12h1.4M9.2 12h1.4M12.6 12h1.4M16 12h1.4"/>',
+  fw: '<rect x="3" y="4" width="18" height="16" rx=".8"/><path d="M3 9.4h18M3 14.6h18M9.5 4v5.4M15 4v5.4M12 9.4v5.2M6.5 14.6V20M17.5 14.6V20"/>',
+  virt: '<rect x="7.4" y="2.8" width="13.8" height="10.2" rx="1.2"/><rect x="2.8" y="11" width="13.8" height="10.2" rx="1.2"/>',
+  vm: '<rect x="3" y="3" width="18" height="18" rx="2.4"/><rect x="8.2" y="8.2" width="7.6" height="7.6" rx=".8"/>',
+  cluster: '<circle cx="7.4" cy="7.4" r="3.2"/><circle cx="16.6" cy="7.4" r="3.2"/><circle cx="7.4" cy="16.6" r="3.2"/><circle cx="16.6" cy="16.6" r="3.2"/>',
+  container: '<path d="M3 7.6l9-4.2 9 4.2v8.8l-9 4.2-9-4.2z"/><path d="M3 7.6l9 4.2 9-4.2M12 11.8v8.8"/>',
+  app: '<rect x="3" y="3" width="18" height="18" rx="3.2"/><path d="M9.6 9l-3 3 3 3M14.4 9l3 3-3 3"/>',
+  people: '<circle cx="12" cy="7.8" r="3.6"/><path d="M4.8 20.4c.9-4 3.7-6.2 7.2-6.2s6.3 2.2 7.2 6.2"/>',
+  id: '<circle cx="7.6" cy="12" r="4.2"/><path d="M11.8 12h9.4M18 12v3.2M21.2 12v2.4"/>',
+  pipe: '<path d="M3 8.2h15.4l-3.2-3.2M21 15.8H5.6l3.2 3.2"/>',
+  mon: '<path d="M3.6 17.2a8.4 8.4 0 0 1 16.8 0"/><path d="M12 17.2l4.4-5.4"/><path d="M3 20.4h18"/>',
+  mail: '<rect x="2.6" y="5.2" width="18.8" height="13.6" rx="1.2"/><path d="M2.8 6.4l9.2 6.8 9.2-6.8"/>',
+  group: '<path d="M2.8 6.2h6.6l2.2 2.4h9.6v10.8H2.8z"/>'
+};
+EM_ICONS.site = EM_ICONS.place;
+EM_ICONS.host = EM_ICONS.server;
+
+/* ── building elements ── */
+function emMk(tag, cls, attrs, kids) {
+  var svg = tag.charAt(0) === "@", n = svg ? doc.createElementNS(EM_SVG, tag.slice(1)) : doc.createElement(tag);
+  if (cls) n.setAttribute("class", cls);
+  for (var k in attrs || {}) {
+    var val = attrs[k];
+    if (val === null || val === undefined || val === false) continue;
+    if (k === "text") n.textContent = String(val);
+    else if (k.slice(0, 2) === "--") n.style.setProperty(k, val);
+    else n.setAttribute(k, val === true ? "" : String(val));
+  }
+  return emAdd(n, kids);
+}
+function emAdd(n, kids) {
+  (kids || []).forEach(function (k) {
+    if (k === null || k === undefined || k === false || k === "") return;
+    if (Array.isArray(k)) emAdd(n, k);
+    else n.appendChild(k.nodeType ? k : doc.createTextNode(String(k)));
+  });
+  return n;
+}
+function emBtn(cls, attrs, kids) { attrs = attrs || {}; attrs.type = "button"; return emMk("button", cls, attrs, kids); }
+function emTF(b) { return b ? "true" : "false"; }
+function emChev() { return emMk("span", "pk-em-chev", { "aria-hidden": "true" }); }
+function emIcon(name) {
+  var s = emMk("@svg", null, { viewBox: "0 0 24 24", "aria-hidden": "true", focusable: "false" });
+  s.innerHTML = EM_ICONS[name] || EM_ICONS.group;
+  return s;
+}
+function emWord(E, k) { return E.T[k] || ""; }
+function emQ(E, k) { return E.shell.querySelector('[data-em="' + k + '"]'); }
+function emAria(b, k, on) { if (b) b.setAttribute("aria-" + k, emTF(on)); }
+function emPress(b, on) { emAria(b, "pressed", on); }
+function emOn(t, type, fn, opts) { if (t) t.addEventListener(type, fn, opts || false); }
+function emLegendDim(E, k, on) {
+  var b = emQ(E, k), next = b && b.nextElementSibling;
+  if (next && next.classList.contains("pk-em-legend")) next.classList.toggle("pk-em-dim", !on);
+}
+function emPlace(g, e, row, col) { e.style.gridRow = String(row); e.style.gridColumn = col; g.appendChild(e); }
+
+/* ── the model, indexed ── */
+function emKids(n) { return n.children || []; }
+function emIndex(E) {
+  var stack = E.D.places.map(function (p) { return [p, null]; });
+  while (stack.length) {
+    var top = stack.pop(), n = top[0];
+    E.byId[n.id] = n;
+    if (top[1]) E.parent[n.id] = top[1];
+    emKids(n).forEach(function (kid) { stack.push([kid, n.id]); });
+  }
+}
+function emModel(fig, D) {
+  ["states", "layers", "envs", "flows", "places", "geos", "hosts"].forEach(function (k) { D[k] = D[k] || []; });
+  D.software = D.software || {};
+  var E = { fig: fig, D: D, T: D.text || {}, TH: D.thresholds || {}, first: !estates.length,
+    ident: fig.id || "pk-estate-" + (estates.length + 1), order: D.states.map(function (s) { return s.id; }),
+    byId: {}, parent: {}, layers: {}, envs: {}, flows: {}, places: {}, alt: {}, prov: D.provenance || {},
+    log: D.changes || [], meters: [], popFrom: null, regroup: [], modes: [], modeName: {} };
+  E.cut = emCutoffs(E.TH);
+  D.layers.forEach(function (l) { E.layers[l.id] = l; });
+  D.envs.forEach(function (x, i) {
+    E.envs[x.id] = x;
+    x.colour = /^[a-z][a-z0-9-]*$/.test(x.c || "") ? "var(--" + x.c + ")" : "var(--em-c" + (1 + i % 6) + ")";
+  });
+  D.flows.forEach(function (f) { E.flows[f.id] = f; });
+  D.places.forEach(function (p) { E.places[p.id] = p; });
+  emIndex(E);
+  for (var id in E.byId) {
+    var to = E.byId[id].alt;
+    if (to && E.byId[to]) { E.alt[id] = to; if (!E.alt[to]) E.alt[to] = id; }
+  }
+  emGroupSetup(E);
+  E.v = { at: E.order[0] || "", marks: true, owners: false, wires: false, mode: E.modes[0] || null,
+    rows: {}, envs: {}, geoFold: {}, open: {}, query: "", flow: null, view: "overlay", sub: {},
+    pane: null, rail: true, full: fig.getAttribute("data-pk-fill") === "on", touched: false };
+  return E;
+}
+
+/* ── another way to group a layer's boxes ── */
+function emGroupSetup(E) {
+  for (var id in E.byId) {
+    var n = E.byId[id];
+    if (!n.groupings) continue;
+    n.listed = emKids(n).slice();
+    E.regroup.push(n);
+    for (var k in n.groupings) if (E.modes.indexOf(k) === -1) { E.modes.push(k); E.modeName[k] = n.groupings[k].label || k; }
+  }
+}
+function emApplyGrouping(E) {
+  E.regroup.forEach(function (n) {
+    var spec = E.v.mode ? n.groupings[E.v.mode] : null, pool = {}, placed = {}, out = [];
+    n.listed.forEach(function (kid) { pool[kid.id] = kid; E.parent[kid.id] = n.id; });
+    if (spec) (spec.groups || []).forEach(function (g) {
+      var members = [];
+      (g.members || []).forEach(function (m) { if (pool[m]) members.push(pool[m]); });
+      if (!members.length) return;
+      var gid = n.id + "/" + E.v.mode + "/" + g.id;
+      var made = E.byId[gid] || (E.byId[gid] = { id: gid, icon: "group", kindLabel: E.T.groupKind, made: true });
+      made.label = g.label;
+      made.role = spec.note || "";
+      made.children = members;
+      made.sub = members.map(function (m) { return m.label; }).join(", ");
+      E.parent[gid] = n.id;
+      members.forEach(function (m) { placed[m.id] = true; E.parent[m.id] = gid; });
+      out.push(made);
+    });
+    n.listed.forEach(function (kid) { if (!placed[kid.id]) out.push(kid); });
+    n.children = out;
+  });
+}
+
+/* ── points in time ── */
+function emLives(n, sid) { return !n.in || n.in.indexOf(sid) !== -1; }
+function emDelta(E, n) {
+  var i = E.order.indexOf(E.v.at), was = i > 0 ? E.order[i - 1] : null, then = E.order[i + 1] || null;
+  if (!emLives(n, E.v.at)) return was !== null && emLives(n, was) ? "gone" : "";
+  if (n.chg && n.chg[E.v.at]) return "chg";
+  if (was !== null && !emLives(n, was)) return "new";
+  if (then && !emLives(n, then)) return "go";
+  return "";
+}
+function emVisible(E, n) { return emLives(n, E.v.at) || (E.v.marks && emDelta(E, n) === "gone"); }
+
+/* ── support dates, compared as times at midnight UTC ── */
+function emDayNum(s) { var p = String(s || "").split("-"); return Date.UTC(+p[0] || 0, (+p[1] || 1) - 1, +p[2] || 1); }
+function emCutoffs(TH) {
+  var red;
+  if (!TH.red || TH.red === "today") {
+    var d = new Date();
+    d.setMonth(d.getMonth() + (+TH.redWindowMonths || 0));
+    red = Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+  } else red = emDayNum(TH.red);
+  if (TH.amber) return { red: red, amber: emDayNum(TH.amber) };
+  var later = new Date(red);
+  later.setUTCFullYear(later.getUTCFullYear() + 2);
+  return { red: red, amber: later.getTime() };
+}
+function emSwBand(E, id) {
+  var s = E.D.software[id];
+  if (!s) return "unknown";
+  var dates = [];
+  if (s.ext) dates.push(s.ext);
+  else ["eos", "eol"].forEach(function (k) { if (s[k]) dates.push(s[k]); });
+  if (!dates.length) return "unknown";
+  var soonest = Math.min.apply(null, dates.map(emDayNum));
+  return soonest <= E.cut.red ? "red" : soonest < E.cut.amber ? "amber" : "ok";
+}
+function emTally(E, n, deep) {
+  var t = { ok: 0, unknown: 0, amber: 0, red: 0, worst: 0 };
+  function bump(band, k) { t[band] += k; var s = EM_SEV.indexOf(band); if (k && s > t.worst) t.worst = s; }
+  (n.sw || []).forEach(function (id) { bump(emSwBand(E, id), 1); });
+  if (deep) emKids(n).forEach(function (kid) {
+    if (!emLives(kid, E.v.at)) return;
+    var u = emTally(E, kid, true);
+    EM_SEV.slice(1).forEach(function (band) { bump(band, u[band]); });
+  });
+  t.band = EM_SEV[t.worst];
+  return t;
+}
+function emTallyWords(E, t) {
+  var parts = [];
+  ["red", "amber", "unknown", "ok"].forEach(function (band) { if (t[band]) parts.push(t[band] + " " + (E.TH[band + "Text"] || "")); });
+  return parts.join("; ") || E.TH.noneText || "";
+}
+function emAlertDot(E, band) {
+  if (band !== "red" && band !== "amber") return null;
+  var say = (E.TH.sectText || {})[band] || "";
+  return emMk("span", "pk-em-dot pk-em-" + band, { role: "img", "aria-label": say, title: say });
+}
+
+/* ── finding ── */
+function emHay(E, n) {
+  var bits = ["label", "sub", "role", "kindLabel"].map(function (k) { return n[k]; });
+  (n.sw || []).forEach(function (id) { var s = E.D.software[id]; bits.push(s ? s.name + " " + (s.version || "") : id); });
+  (n.facts || []).forEach(function (f) { bits.push(f[0], f[1]); });
+  return bits.filter(Boolean).join(" ").toLowerCase();
+}
+function emSearch(E, n) {
+  var q = E.v.query;
+  var self = !!q && n.kind !== "layer" && n.kind !== "env" && emLives(n, E.v.at) && emHay(E, n).indexOf(q) !== -1, any = self;
+  emKids(n).forEach(function (kid) { any = emSearch(E, kid) || any; });
+  n.hit = self;
+  n.holds = any;
+  return any;
+}
+
+/* ── what is open ── */
+function emOpen(E, n) {
+  var o = E.v.open;
+  if (Object.prototype.hasOwnProperty.call(o, n.id)) return o[n.id];
+  return n.kind === "layer" ? !!E.v.rows[n.layer] : n.kind === "env" ? !!E.v.envs[n.env] : false;
+}
+function emShowsInside(E, n) { return emOpen(E, n) || !!(E.v.query && n.holds && !n.hit); }
+function emOpenAncestors(E, id) { for (var c = E.parent[id]; c; c = E.parent[c]) E.v.open[c] = true; }
+function emLayerNodes(E, lid) {
+  var out = [];
+  for (var id in E.byId) if (E.byId[id].kind === "layer" && E.byId[id].layer === lid) out.push(E.byId[id]);
+  return out;
+}
+function emLayerWords(E, ln) { return ln.heading || (E.layers[ln.layer] || {}).label || ln.layer; }
+
+/* ── who runs it ── */
+function emOwner(E, n) { for (var c = n; c; c = E.byId[E.parent[c.id]]) if (c.run) return c.run; return null; }
+function emRunClass(E, n, cls) { var r = emOwner(E, n); if (r && /^[a-z]+$/.test(r.by || "")) cls.push("pk-em-run-" + r.by); }
+function emOwnerLine(E, n) {
+  if (!n.run) return null;
+  return emMk("span", "pk-em-runby pk-em-run-" + (n.run.by || ""), { text: n.run.who || (E.T.runBy || {})[n.run.by] || "" });
+}
+
+/* ── a box ── */
+function emTagEls(E, n, delta) {
+  var out = [], T = E.T, show = E.v.marks;
+  function add(kind, word, title) { out.push(emMk("span", "pk-em-tag pk-em-t-" + kind, { title: title || null, text: word || "" })); }
+  if (show && delta === "new") add("new", T.tagNew);
+  if (show && delta === "chg") add("chg", T.tagChanged, n.chg[E.v.at]);
+  if (show && delta === "go") add("go", T.tagLeaving);
+  if (delta === "gone") add("gone", T.tagGone);
+  if (n.off) add("off", T.tagOff);
+  if (n.planned) add("plan", T.tagPlanned);
+  var env = E.envs[n.envTag];
+  if (env) out.push(emMk("span", "pk-em-tag pk-em-t-env", { "--c": env.colour, text: env.short || env.label }));
+  return out;
+}
+function emInfo(E, n) {
+  var t = emTally(E, n, true);
+  return emBtn("pk-em-info" + (t.band === "none" ? "" : " pk-em-" + t.band),
+    { "data-k": "i:" + n.id, title: emTallyWords(E, t), "aria-label": emWord(E, "detailFor") + " " + n.label, text: "i" });
+}
+function emBoxEl(E, n) {
+  if (!emVisible(E, n)) return null;
+  var kids = emKids(n).filter(function (k) { return emVisible(E, k); });
+  if (n.made && !kids.length) return null;
+  var delta = emDelta(E, n), open = kids.length > 0 && emShowsInside(E, n), cls = ["pk-em-node"];
+  if (kids.length && !open) cls.push("pk-em-shut");
+  if (delta) cls.push("pk-em-is-" + delta);
+  if (n.minor) cls.push("pk-em-minor");
+  if (n.logical) cls.push("pk-em-logical");
+  emRunClass(E, n, cls);
+  if (E.v.query) cls.push(n.hit ? "pk-em-match" : n.holds ? "pk-em-hasmatch" : "pk-em-nomatch");
+  var live = kids.filter(function (k) { return emLives(k, E.v.at); }).length;
+  var name = emMk("span", "pk-em-t", null, [emTagEls(E, n, delta), n.label,
+    live > 1 && !n.logical ? emMk("span", "pk-em-cnt", { text: "×" + live }) : null]);
+  var head = emMk("div", "pk-em-nh", null, [
+    emBtn("pk-em-tog", { "data-k": "t:" + n.id, disabled: !kids.length, "aria-expanded": emTF(open),
+      "aria-label": emWord(E, open ? "foldBox" : "openBox") + " " + n.label }, [emChev()]),
+    emMk("span", "pk-em-ico", null, [emIcon(n.icon)]),
+    emMk("span", "pk-em-txt", null, [name, n.sub ? emMk("span", "pk-em-s", { text: n.sub }) : null]),
+    emInfo(E, n)]);
+  var box = emMk("div", cls.join(" "), { "data-id": n.id }, [head, emOwnerLine(E, n)]);
+  if (open) box.appendChild(emMk("div", "pk-em-kids", null, kids.map(function (k) { return emBoxEl(E, k); })));
+  return box;
+}
+
+/* ── a cell: one place's boxes on one layer ── */
+function emZoned(p) { return !!p.zones && p.zones.length > 1; }
+function emFillZones(E, body, list, p) {
+  var col = {}, piles = [], under = [];
+  if (emZoned(p)) p.zones.forEach(function (z, i) { col[z.id] = i; });
+  list.forEach(function (x) {
+    var e = emBoxEl(E, x);
+    if (!e) return;
+    if (x.below) under.push(e);
+    else if (Object.prototype.hasOwnProperty.call(col, x.zone)) (piles[col[x.zone]] || (piles[col[x.zone]] = [])).push(e);
+    else body.appendChild(e);
+  });
+  piles.forEach(function (els, i) { if (els) body.appendChild(emMk("div", "pk-em-zstack", { style: "grid-column:" + (i + 1) }, els)); });
+  under.forEach(function (e) { body.appendChild(e); });
+}
+function emCount(E, n) {
+  var c = 0;
+  emKids(n).forEach(function (k) {
+    if (k.kind === "env") c += emCount(E, k);
+    else if (k.kind !== "layer" && emLives(k, E.v.at)) c += 1;
+  });
+  return c;
+}
+function emSectHead(E, n, open, words) {
+  return emBtn("pk-em-sh", { "data-fold": n.id, "data-k": "f:" + n.id, "aria-expanded": emTF(open) },
+    [emChev(), words, emAlertDot(E, emTally(E, n, true).band), emMk("span", "pk-em-n", { text: emCount(E, n) || "" })]);
+}
+function emEnvEl(E, x, p) {
+  var kids = emKids(x).filter(function (k) { return emVisible(E, k); });
+  if (!kids.length) return null;
+  var env = E.envs[x.env] || { label: x.label || x.env, colour: "var(--em-c1)" }, zg = emZoned(p) ? " pk-em-zg" : "";
+  var open = emOpen(E, x) || !!(E.v.query && x.holds), body = emMk("div", "pk-em-sb" + zg);
+  if (open) emFillZones(E, body, kids, p);
+  return emMk("section", "pk-em-env" + (open ? "" : " pk-em-folded") + zg, { "data-env": x.env, "--c": env.colour },
+    [emSectHead(E, x, open, x.label || env.label), body]);
+}
+function emCellEl(E, ln, p) {
+  var open = emOpen(E, ln) || !!(E.v.query && ln.holds), zg = emZoned(p) ? " pk-em-zg" : "", cls = ["pk-em-cell"];
+  if (!open) cls.push("pk-em-folded");
+  if (p.planned) cls.push("pk-em-planned");
+  if (zg) cls.push("pk-em-zg");
+  emRunClass(E, ln, cls);
+  var body = emMk("div", "pk-em-sb" + zg);
+  var cell = emMk("div", cls.join(" "), { "data-cell": ln.id }, [emSectHead(E, ln, open, emLayerWords(E, ln)), emOwnerLine(E, ln), body]);
+  if (!open) return cell;
+  var loose = [];
+  emKids(ln).forEach(function (x) {
+    if (!emVisible(E, x)) return;
+    if (x.kind === "layer") { var inner = emCellEl(E, x, p); inner.classList.add("pk-em-sublayer"); body.appendChild(inner); }
+    else if (x.kind === "env") { var sect = emEnvEl(E, x, p); if (sect) body.appendChild(sect); }
+    else loose.push(x);
+  });
+  emFillZones(E, body, loose, p);
+  if (!body.firstChild) body.appendChild(emMk("div", "pk-em-empty", { text: emWord(E, "nothingHere") }));
+  return cell;
+}
+function emPlaceEl(E, p) {
+  var delta = emDelta(E, p), ground = emKids(p).filter(function (c) { return c.ground && emVisible(E, c); });
+  var open = ground.length > 0 && emOpen(E, p), cls = ["pk-em-place"];
+  if (p.planned) cls.push("pk-em-planned");
+  if (delta) cls.push("pk-em-is-" + delta);
+  emRunClass(E, p, cls);
+  if (ground.length && !open) cls.push("pk-em-shut");
+  var head = emMk("div", "pk-em-ph2", null, [
+    ground.length ? emBtn("pk-em-tog", { "data-k": "t:" + p.id, "aria-expanded": emTF(open),
+      "aria-label": emWord(E, open ? "foldBox" : "openBox") + " " + p.label }, [emChev()]) : null,
+    emMk("span", "pk-em-ico", null, [emIcon(p.icon || "place")]),
+    emMk("span", "pk-em-txt", null, [emMk("span", "pk-em-pt", null, [emTagEls(E, p, delta), p.label]),
+      p.sub ? emMk("span", "pk-em-s", { text: p.sub }) : null, emOwnerLine(E, p)]),
+    emInfo(E, p)]);
+  var card = emMk("div", cls.join(" "), { "data-id": p.id }, [head]);
+  if (open) card.appendChild(emMk("div", "pk-em-kids", null, ground.map(function (c) { return emBoxEl(E, c); })));
+  return card;
+}
+
+/* ── the grid: plan the columns, then the rows, then lay both out ── */
+/* A place takes a column only at a point in time where one of its layers
+ * shows a box (a gone box counts while changes are shown); otherwise it is
+ * left out, and so is its share of its geography and host. */
+function emHolds(E, n) {
+  return emKids(n).some(function (k) {
+    if (k.kind === "layer" || k.kind === "env" || k.made) return emHolds(E, k);
+    return emVisible(E, k);
+  });
+}
+function emPlaceShown(E, p) {
+  return emVisible(E, p) && emKids(p).some(function (k) { return k.kind === "layer" && emHolds(E, k); });
+}
+function emColWide(E, p) {
+  return emKids(p).some(function (c) {
+    if (!emVisible(E, c)) return false;
+    return c.ground ? emOpen(E, p) : emOpen(E, c) || !!(E.v.query && c.holds);
+  });
+}
+function emTrack(wide, parts) {
+  var least = wide ? (parts > 1 ? "--em-zone-w" : "--em-col-w") : "--em-col-min", lo = "var(" + least + ")";
+  if (parts > 1 && !wide) lo = "calc(" + lo + " / " + parts + ")";
+  return "minmax(" + lo + ", " + (wide && parts === 1 ? 1.5 : 1) + "fr)";
+}
+function emColumns(E) {
+  var cols = [], spans = [], geoOf = {}, tracks = [], at = [], next = 2;
+  E.D.geos.forEach(function (g) {
+    var here = [];
+    (g.places || []).forEach(function (id) { var p = E.places[id]; if (p && emPlaceShown(E, p)) here.push(p); });
+    if (!here.length) return;
+    spans.push({ geo: g, first: cols.length, count: here.length });
+    here.forEach(function (p) { geoOf[p.id] = g.id; cols.push(p); });
+  });
+  E.D.places.forEach(function (p) { if (!geoOf[p.id] && emPlaceShown(E, p)) cols.push(p); });
+  cols.forEach(function (p) {
+    var parts = Math.max(1, (p.zones || []).length), wide = emColWide(E, p);
+    at.push({ start: next, end: next + parts });
+    for (var k = 0; k < parts; k += 1) tracks.push(emTrack(wide, parts));
+    next += parts;
+  });
+  return { cols: cols, spans: spans, geoOf: geoOf, tracks: tracks, at: at };
+}
+function emCols(plan, i, n) { return plan.at[i].start + " / " + plan.at[i + (n || 1) - 1].end; }
+function emLayerOf(E, p, lid) {
+  var found = null;
+  emKids(p).forEach(function (c) { if (!found && c.kind === "layer" && c.layer === lid && emVisible(E, c)) found = c; });
+  return found;
+}
+function emRowLabel(E, lay, cells) {
+  var anyOpen = false, total = 0, worst = 0;
+  cells.forEach(function (ln) {
+    if (!ln) return;
+    if (emOpen(E, ln)) anyOpen = true;
+    if (emLives(ln, E.v.at)) total += emCount(E, ln);
+    worst = Math.max(worst, emTally(E, ln, true).worst);
+  });
+  return emBtn("pk-em-rowlab" + (anyOpen ? "" : " pk-em-folded"),
+    { "data-row": lay.id, "data-k": "r:" + lay.id, "aria-expanded": emTF(anyOpen), title: lay.desc || null },
+    [emMk("span", "pk-em-rl", null, [emChev(), emMk("span", "pk-em-rt", { text: lay.label }), emAlertDot(E, EM_SEV[worst])]),
+      emMk("span", "pk-em-n", { text: String(total) })]);
+}
+/* Every row the grid draws, top to bottom, as { label, cells }; a row with no
+ * label still gets a cover in the label column, so boxes scrolled sideways
+ * pass under it. */
+function emRowsOf(E, plan) {
+  var v = E.v, cols = plan.cols, out = [];
+  for (var li = E.D.layers.length - 1; li >= 0; li -= 1) {
+    var lay = E.D.layers[li];
+    if (lay.within) continue;
+    var lns = cols.map(function (p) { return emLayerOf(E, p, lay.id); });
+    if (!lns.some(Boolean)) continue;
+    out.push({ label: emRowLabel(E, lay, lns), cells: lns.map(function (ln, ci) {
+      return { el: ln ? emCellEl(E, ln, cols[ci]) : emMk("div", "pk-em-cell pk-em-blank"), col: emCols(plan, ci) };
+    }) });
+  }
+  if (cols.some(emZoned)) {
+    var zc = [];
+    cols.forEach(function (p, ci) {
+      if (emZoned(p)) p.zones.forEach(function (z, k) { zc.push({ el: emMk("div", "pk-em-zlab", { text: z.label }), col: String(plan.at[ci].start + k) }); });
+    });
+    out.push({ label: emMk("div", "pk-em-glab", { text: emWord(E, "zones") }), cells: zc });
+  }
+  var shown = cols.filter(function (p) { return !v.geoFold[plan.geoOf[p.id]]; });
+  if (shown.length) {
+    var pc = [];
+    cols.forEach(function (p, ci) { if (shown.indexOf(p) !== -1) pc.push({ el: emPlaceEl(E, p), col: emCols(plan, ci) }); });
+    out.push({ label: emMk("div", "pk-em-glab", { text: emWord(E, "places") }), cells: pc });
+  }
+  var hostAt = {}, bars = [], ci = 0;
+  E.D.hosts.forEach(function (h) { (h.places || []).forEach(function (id) { hostAt[id] = h; }); });
+  while (ci < cols.length) {
+    var h = shown.indexOf(cols[ci]) !== -1 ? hostAt[cols[ci].id] : null, run = 1;
+    while (h && ci + run < cols.length && hostAt[cols[ci + run].id] === h && shown.indexOf(cols[ci + run]) !== -1) run += 1;
+    if (h) bars.push({ el: emMk("div", "pk-em-host", null, [h.label, h.sub ? emMk("span", null, { text: h.sub }) : null]), col: emCols(plan, ci, run) });
+    ci += run;
+  }
+  if (!plan.spans.length) { if (bars.length) out.push({ label: null, cells: bars }); return out; }
+  var allShut = plan.spans.every(function (s) { return v.geoFold[s.geo.id]; });
+  var hosting = emBtn("pk-em-glab pk-em-geoall" + (allShut ? " pk-em-folded" : ""),
+    { "data-geoall": "1", "data-k": "ga", "aria-expanded": emTF(!allShut), title: emWord(E, allShut ? "geoAllOpen" : "geoAllClose") || null },
+    [emChev(), emWord(E, "hosting")]);
+  if (bars.length) out.push({ label: hosting, cells: bars });
+  out.push({ label: bars.length ? null : hosting, cells: plan.spans.map(function (s) {
+    var shut = !!v.geoFold[s.geo.id];
+    return { el: emBtn("pk-em-geo" + (shut ? " pk-em-folded" : ""),
+      { "data-geo": s.geo.id, "data-k": "g:" + s.geo.id, "aria-expanded": emTF(!shut), title: emWord(E, shut ? "geoOpen" : "geoClose") || null },
+      [emChev(), s.geo.label]), col: emCols(plan, s.first, s.count) };
+  }) });
+  return out;
+}
+function emFocusKey(E) { var a = doc.activeElement; return a && E.shell.contains(a) ? a.getAttribute("data-k") : null; }
+function emFocusBack(E, key) {
+  if (!key) return;
+  each(E.shell.querySelectorAll("[data-k]"), function (e) {
+    if (key && e.getAttribute("data-k") === key) { key = null; try { e.focus({ preventScroll: true }); } catch (x) {} }
+  });
+}
+function emDraw(E) {
+  var v = E.v, g = E.grid, back = emFocusKey(E);
+  if (v.query) E.D.places.forEach(function (p) { emSearch(E, p); });
+  g.classList.toggle("pk-em-searching", !!v.query);
+  g.classList.toggle("pk-em-showchg", v.marks);
+  g.classList.toggle("pk-em-who", v.owners);
+  emPopClose(E);
+  g.textContent = "";
+  var plan = emColumns(E);
+  g.style.setProperty("grid-template-columns", ["var(--em-lab-w)"].concat(plan.tracks).join(" "));
+  emRowsOf(E, plan).forEach(function (row, i) {
+    emPlace(g, row.label || emMk("div", "pk-em-glab", { "aria-hidden": "true" }), i + 1, "1");
+    row.cells.forEach(function (c) { emPlace(g, c.el, i + 1, c.col); });
+  });
+  emSyncControls(E);
+  if (v.pane === "flow") emFlowPane(E, true);
+  else if (v.pane === "about") emAboutPane(E);
+  else if (v.pane) emBoxPane(E, v.pane, true);
+  emShowFlowNow(E);
+  emHashWrite(E);
+  emFocusBack(E, back);
+}
+function emSyncControls(E) {
+  var v = E.v, st = E.D.states[E.order.indexOf(v.at)] || {}, box = emQ(E, "statebox");
+  box.textContent = "";
+  emAdd(box, [emMk("b", null, { text: st.label || st.short || "" }), st.when ? " · " + st.when : "", st.summary ? " · " + st.summary : ""]);
+  each(E.shell.querySelectorAll("[data-em-state]"), function (b) { emPress(b, b.getAttribute("data-em-state") === v.at); });
+  each(E.shell.querySelectorAll("[data-em-layer]"), function (b) {
+    emPress(b, emLayerNodes(E, b.getAttribute("data-em-layer")).some(function (n) { return emOpen(E, n); }));
+  });
+  each(E.shell.querySelectorAll("[data-em-env]"), function (b) { emPress(b, !!v.envs[b.getAttribute("data-em-env")]); });
+  emFlowChoices(E);
+}
+
+/* ── folding ── */
+function emRowToggle(E, lid) {
+  var v = E.v, lns = emLayerNodes(E, lid), opening = !lns.some(function (n) { return emOpen(E, n); }), host = (E.layers[lid] || {}).within;
+  v.rows[lid] = opening;
+  lns.forEach(function (n) { delete v.open[n.id]; });
+  if (opening && host) { v.rows[host] = true; emLayerNodes(E, host).forEach(function (n) { delete v.open[n.id]; }); }
+  emDraw(E);
+}
+function emEnvToggle(E, eid) {
+  var v = E.v;
+  v.envs[eid] = !v.envs[eid];
+  for (var id in E.byId) {
+    var n = E.byId[id];
+    if (n.kind !== "env" || n.env !== eid) continue;
+    delete v.open[id];
+    if (v.envs[eid]) for (var c = E.parent[id]; c && E.byId[c].kind === "layer"; c = E.parent[c]) v.open[c] = true;
+  }
+  emDraw(E);
+}
+
+/* ── flows: choose, open the path, mark it, then a view draws it ── */
+function emFlowOn(E, f) { return !f.in || f.in.indexOf(E.v.at) !== -1; }
+function emFlowChoices(E) {
+  var v = E.v, sel = emQ(E, "flow");
+  if (v.flow && !(E.flows[v.flow] && emFlowOn(E, E.flows[v.flow]))) { v.flow = null; if (v.pane === "flow") emPaneHide(E); }
+  if (!sel) return;
+  var live = E.D.flows.filter(function (f) { return emFlowOn(E, f); }), sig = live.map(function (f) { return f.id; }).join("\n");
+  if (sel.getAttribute("data-was") !== sig) {
+    var integ = [];
+    sel.textContent = "";
+    sel.appendChild(emMk("option", null, { value: "", text: emWord(E, "noFlow") }));
+    live.forEach(function (f) {
+      if (f.integ) integ.push(f);
+      else sel.appendChild(emMk("option", null, { value: f.id, text: (f.kind ? f.kind + ": " : "") + (f.label || f.id) }));
+    });
+    if (integ.length) sel.appendChild(emMk("optgroup", null, { label: emWord(E, "integrations") + " (" + integ.length + ")" },
+      integ.map(function (f) { return emMk("option", null, { value: f.id, text: f.label || f.id }); })));
+    sel.setAttribute("data-was", sig);
+  }
+  sel.value = v.flow || "";
+}
+function emHopKey(f, i) { return f.id + "~" + i; }
+function emSteps(E, f) {
+  var out = [];
+  (f.hops || []).forEach(function (hop, i) {
+    var num = String(i + 1);
+    if (hop.sub && E.v.sub[emHopKey(f, i)]) hop.sub.forEach(function (s, j) { out.push({ hop: s, num: num + "." + (j + 1) }); });
+    else out.push({ hop: hop, num: num });
+  });
+  return out;
+}
+function emSpot(E, id) {
+  var found = null;
+  each(E.grid.querySelectorAll("[data-id], [data-fold]"), function (e) {
+    if (found) return;
+    if (e.getAttribute("data-fold") === id) found = e;
+    else if (e.getAttribute("data-id") === id) found = e.classList.contains("pk-em-place") ? e : e.querySelector(":scope > .pk-em-nh");
+  });
+  return found;
+}
+function emOnScreen(e) { return !!e && e.getClientRects().length > 0; }
+/* The box that stands for an id on screen: its own, or the nearest open box holding it. */
+function emNearest(E, id) {
+  for (var c = id; c; c = E.parent[c]) { var e = emSpot(E, c); if (emOnScreen(e)) return { id: c, el: e }; }
+  return null;
+}
+function emBoxAt(e, origin) {
+  var b = e.getBoundingClientRect();
+  return { x: b.left - origin.left, y: b.top - origin.top, w: b.right - b.left, h: b.bottom - b.top };
+}
+function emLayer(E, extra) {
+  return emMk("@svg", "pk-em-flowlayer" + (extra ? " " + extra : ""), { width: E.grid.scrollWidth, height: E.grid.scrollHeight, "aria-hidden": "true" });
+}
+function emStroke(svg, d, cls, width, head) {
+  var p = emMk("@path", "pk-em-fl " + cls, { d: d, "marker-end": head ? "url(#" + head + ")" : null });
+  if (width) p.style.strokeWidth = width + "px";
+  svg.appendChild(p);
+  return p;
+}
+/* A curve from one box's side to another's: out right and in left when the
+ * second lies to the right, the mirror when it lies left, and a loop out past
+ * both right edges when they share a column. */
+function emCurve(a, b) {
+  var ay = a.y + Math.min(a.h / 2, 16), by = b.y + Math.min(b.h / 2, 16), ax, bx, pull;
+  if (b.x >= a.x + a.w - 10) {
+    ax = a.x + a.w; bx = b.x - 2; pull = Math.max(40, (bx - ax) / 2);
+    return "M" + ax + " " + ay + " C" + (ax + pull) + " " + ay + " " + (bx - pull) + " " + by + " " + bx + " " + by;
+  }
+  if (b.x + b.w <= a.x + 10) {
+    ax = a.x; bx = b.x + b.w + 2; pull = Math.max(40, (ax - bx) / 2);
+    return "M" + ax + " " + ay + " C" + (ax - pull) + " " + ay + " " + (bx + pull) + " " + by + " " + bx + " " + by;
+  }
+  var edge = Math.max(a.x + a.w, b.x + b.w) + 50;
+  return "M" + (a.x + a.w) + " " + ay + " C" + edge + " " + ay + " " + edge + " " + by + " " + (b.x + b.w + 2) + " " + by;
+}
+/* An integration's line: down from the upper box to the lower one, or side to side. */
+function emWireCurve(a, b) {
+  if (b.y < a.y) { var t = a; a = b; b = t; }
+  var ax = a.x + a.w / 2, ay = a.y + a.h, bx = b.x + b.w / 2, by = b.y;
+  if (by - ay > 4) {
+    var mid = (ay + by) / 2;
+    return { d: "M" + ax + " " + ay + " C" + ax + " " + mid + " " + bx + " " + mid + " " + bx + " " + by, x: (ax + bx) / 2, y: mid };
+  }
+  return { d: emCurve(a, b), x: (a.x + a.w + b.x) / 2, y: (a.y + b.y) / 2 };
+}
+function emEvidenceName(level) { for (var k in EM_EVIDENCE) if (EM_EVIDENCE[k] === level) return k; return "records"; }
+function emDrawWires(E) {
+  emLegendDim(E, "integ", E.v.wires);
+  if (!E.v.wires) return;
+  var pairs = [], byKey = {}, origin = E.grid.getBoundingClientRect();
+  E.D.flows.forEach(function (f) {
+    if (!f.integ || !emFlowOn(E, f)) return;
+    var from = E.byId[f.from], to = E.byId[f.to];
+    if (!from || !to || !emLives(from, E.v.at) || !emLives(to, E.v.at)) return;
+    var a = emNearest(E, f.from), b = emNearest(E, f.to);
+    if (!(a && b) || a.el === b.el) return;
+    var key = [a.id, b.id].sort().join("|"), pair = byKey[key];
+    if (!pair) { pair = byKey[key] = { a: a, b: b, count: 0, best: 1 }; pairs.push(pair); }
+    pair.count += 1;
+    pair.best = Math.max(pair.best, EM_EVIDENCE[f.ev] || 0);
+  });
+  var svg = emLayer(E, "pk-em-integlayer");
+  pairs.forEach(function (pair) {
+    var w = emWireCurve(emBoxAt(pair.a.el, origin), emBoxAt(pair.b.el, origin));
+    var width = Math.min(6, 1.5 + 1.3 * Math.log(pair.count) / Math.LN2);
+    emStroke(svg, w.d, "pk-em-halo", width + 4);
+    emStroke(svg, w.d, "pk-em-integ " + emEvidenceName(pair.best), width);
+    if (pair.count > 1) svg.appendChild(emMk("@text", "pk-em-integn", { x: w.x + 6, y: w.y, text: "×" + pair.count }));
+  });
+  svg.setAttribute("data-lines", String(pairs.length));
+  E.grid.appendChild(svg);
+}
+function emRevealPath(E, f) { emSteps(E, f).forEach(function (s) { if (E.byId[s.hop.node]) emOpenAncestors(E, s.hop.node); }); }
+function emUnmark(E) {
+  each(E.grid.querySelectorAll(".pk-em-flowlayer, .pk-em-stepdot"), function (e) { e.parentNode.removeChild(e); });
+  each(E.grid.querySelectorAll(".pk-em-path, .pk-em-hop"), function (e) { e.classList.remove("pk-em-path", "pk-em-hop"); });
+}
+function emMarkPath(E, f) {
+  var marked = [];
+  emSteps(E, f).forEach(function (s) {
+    var n = E.byId[s.hop.node];
+    if (!n || !emLives(n, E.v.at)) return;
+    var spot = emNearest(E, s.hop.node);
+    if (!spot) return;
+    var box = spot.el.classList.contains("pk-em-nh") ? spot.el.parentNode : spot.el;
+    box.classList.add("pk-em-hop");
+    for (var c = box; c && c !== E.grid; c = c.parentNode) if (c.matches && c.matches(".pk-em-node, .pk-em-place")) c.classList.add("pk-em-path");
+    marked.push({ num: s.num, hop: s.hop, id: spot.id, el: spot.el });
+  });
+  return marked;
+}
+function emOverlay(E, f, marked) {
+  var origin = E.grid.getBoundingClientRect(), svg = emLayer(E, ""), headId = E.ident + "-head", dots = [], at = {}, last = null;
+  var marker = emMk("@marker", null, { id: headId, viewBox: "0 0 12 12", refX: 10, refY: 6, markerWidth: 8, markerHeight: 8, orient: "auto-start-reverse" },
+    [emMk("@path", "pk-em-arrow", { d: "M1 1L11 6L1 11Z" })]);
+  svg.appendChild(emMk("@defs", null, null, [marker]));
+  marked.forEach(function (s) {
+    var r = emBoxAt(s.el, origin), dot = at[s.id];
+    if (!dot) { dot = at[s.id] = { r: r, nums: [], guess: false }; dots.push(dot); }
+    dot.nums.push(s.num);
+    if (s.hop.ev === "inferred") dot.guess = true;
+    if (last && last.el !== s.el) {
+      var d = emCurve(last.r, r);
+      emStroke(svg, d, "pk-em-halo");
+      emStroke(svg, d, s.hop.ev || "records", 0, headId);
+    }
+    last = { el: s.el, r: r };
+  });
+  E.grid.appendChild(svg);
+  dots.forEach(function (dot) {
+    E.grid.appendChild(emMk("div", "pk-em-stepdot" + (dot.guess ? " pk-em-inferred" : ""),
+      { style: "left:" + (dot.r.x - 12) + "px;top:" + (dot.r.y - 9) + "px", text: dot.nums.join(", ") }));
+  });
+}
+/* Views of a drawn flow, by name; each takes the flow and its marked steps. */
+var EM_FLOW_VIEWS = { overlay: emOverlay };
+function emShowFlowNow(E) {
+  emUnmark(E);
+  var f = E.v.flow ? E.flows[E.v.flow] : null;
+  E.grid.classList.toggle("pk-em-flowing", !!f);
+  emLegendDim(E, "flow", !!f);
+  if (f) (EM_FLOW_VIEWS[E.v.view] || emOverlay)(E, f, emMarkPath(E, f));
+  emDrawWires(E);
+}
+function emPickFlow(E, id) {
+  var v = E.v;
+  v.flow = id && E.flows[id] ? id : null;
+  if (v.flow) { emRevealPath(E, E.flows[v.flow]); v.pane = "flow"; }
+  else if (v.pane === "flow") emPaneHide(E);
+  emDraw(E);
+}
+
+/* ── how we know: a three-bar meter, and the popover it opens ── */
+function emEvWord(E, ev) { return (E.T.evidence || {})[ev || "records"] || ev || ""; }
+function emBars() { return [emMk("i"), emMk("i"), emMk("i")]; }
+function emMeter(E, ev, ids, node) {
+  var slot = E.meters.length, lead = null, hint = emEvWord(E, ev);
+  E.meters.push({ ev: ev, ids: ids || [], node: node });
+  (ids || []).forEach(function (id) { if (!lead && E.prov[id]) lead = E.prov[id]; });
+  if (lead) hint += " · " + (lead.when ? emDay(E, lead.when) + " · " : "") + (lead.title || "");
+  return emBtn("pk-em-conf pk-em-l" + (EM_EVIDENCE[ev] || 0),
+    { "data-pop": "m" + slot, "aria-expanded": "false", title: hint, "aria-label": emWord(E, "howWeKnow") + ": " + emEvWord(E, ev) }, emBars());
+}
+function emOutLink(url, words) {
+  if (!/^https?:\/\//i.test(url || "")) return null;
+  var a = emMk("a", null, { target: "_blank", rel: "noopener", text: (words || "") + " ↗" });
+  a.setAttribute("href", url);
+  return a;
+}
+function emLogFor(E, id) {
+  var out = [];
+  E.log.forEach(function (entry) { if (entry.ids && entry.ids.indexOf(id) !== -1) out.push(entry); });
+  return out;
+}
+function emClamp(x, lo, hi) { return Math.max(lo, Math.min(hi, x)); }
+function emPopOpen(E, btn) {
+  var m = E.meters[+btn.getAttribute("data-pop").slice(1)], again = !E.pop.hidden && E.popFrom === btn;
+  emPopClose(E);
+  if (!m || again) return;
+  var shut = emBtn("pk-em-x", { "data-popclose": "1", "aria-label": emWord(E, "close"), text: "×" });
+  var kids = [shut,
+    emMk("p", "pk-em-poph", null, [emMk("span", "pk-em-conf pk-em-l" + (EM_EVIDENCE[m.ev] || 0), { "aria-hidden": "true" }, emBars()), emEvWord(E, m.ev)]),
+    emMk("p", "pk-em-m", { text: (E.T.evidenceMeaning || {})[m.ev || "records"] || "" })];
+  m.ids.forEach(function (id) {
+    var p = E.prov[id];
+    if (!p) return;
+    var when = p.when ? emWord(E, "collected") + " " + emDay(E, p.when) + (p.by ? " · " + p.by : "") : p.by || "";
+    var where = p.link ? emMk("span", null, null, [emOutLink(p.link, E.T.openSource)])
+      : p.ev !== "inferred" ? emMk("span", null, { text: emWord(E, "notPublished") }) : null;
+    kids.push(emMk("div", "pk-em-ps", null, [emMk("b", null, { text: p.title || id }), when ? emMk("span", null, { text: when }) : null, where]));
+  });
+  var log = m.node ? emLogFor(E, m.node) : [];
+  if (log.length) kids.push(emMk("div", "pk-em-ps", null, [emMk("b", null, { text: emWord(E, "changeHistory") }),
+    emMk("ul", null, null, log.map(function (c) { return emMk("li", null, { text: emDay(E, c.when) + ": " + c.what }); }))]));
+  E.pop.textContent = "";
+  emAdd(E.pop, kids);
+  E.pop.hidden = false;
+  emAria(btn, "expanded", true);
+  E.popFrom = btn;
+  var b = btn.getBoundingClientRect(), pw = E.pop.offsetWidth, ph = E.pop.offsetHeight, below = b.bottom + 6;
+  E.pop.style.left = emClamp(b.right - pw, 8, innerWidth - pw - 8) + "px";
+  E.pop.style.top = (below + ph <= innerHeight - 8 ? below : Math.max(8, b.top - ph - 6)) + "px";
+  shut.focus();
+}
+function emPopClose(E) {
+  if (E.pop.hidden) return;
+  E.pop.hidden = true;
+  var btn = E.popFrom;
+  E.popFrom = null;
+  if (!btn) return;
+  emAria(btn, "expanded", false);
+  if (E.shell.contains(btn)) try { btn.focus({ preventScroll: true }); } catch (x) {}
+}
+
+/* ── the side panel: a box, a flow, or the sources ── */
+function emDay(E, d) {
+  if (!d) return emWord(E, "notKnown");
+  var names = String(E.T.months || "").split(/\s+/), bits = String(d).split("-"), out = [];
+  if (bits[2]) out.push(String(+bits[2]));
+  if (bits[1] && names[+bits[1] - 1]) out.push(names[+bits[1] - 1]);
+  out.push(bits[0]);
+  return out.join(" ");
+}
+function emPaneOpen(E, kind, title) {
+  E.side.hidden = false;
+  E.shell.classList.add("pk-em-paneled");
+  E.side.querySelector(".pk-em-pk").textContent = kind || "";
+  E.side.querySelector(".pk-em-ph").textContent = title || "";
+  E.meters = [];
+}
+function emPaneFill(E, kids) { E.sideBody.textContent = ""; emAdd(E.sideBody, kids); }
+function emPaneHide(E) {
+  E.v.pane = null;
+  E.side.hidden = true;
+  E.shell.classList.remove("pk-em-paneled");
+  emPopClose(E);
+}
+function emGoBtn(E, id) { return emBtn("pk-em-nl", { "data-go": id, text: (E.byId[id] || {}).label || id }); }
+function emLabelled(word, value) { return emMk("p", null, null, [emMk("b", null, { text: (word || "") + ":" }), " ", value]); }
+function emSubhead(words) { return emMk("p", "pk-em-ph3", { text: words || "" }); }
+function emLogBlock(E, log) {
+  return emMk("div", "pk-em-chlog", null, log.map(function (c) { return emMk("p", null, null, [emMk("b", null, { text: emDay(E, c.when) }), c.what]); }));
+}
+function emTrail(E, id) {
+  var up = [];
+  for (var c = E.parent[id]; c; c = E.parent[c]) {
+    var n = E.byId[c], crumb = { words: n.label };
+    if (n.kind === "layer") crumb.words = emLayerWords(E, n);
+    else crumb.id = n.id;
+    if (n.kind === "env" && E.envs[n.env]) crumb.words = E.envs[n.env].label;
+    up.push(crumb);
+  }
+  return up.reverse();
+}
+function emProvFor(E, n) { for (var c = n; c; c = E.byId[E.parent[c.id]]) if (c.prov && c.prov.length) return c.prov; return []; }
+function emBestEvidence(E, ids) {
+  var top = -1, name = null;
+  ids.forEach(function (id) { var p = E.prov[id], lv = p ? EM_EVIDENCE[p.ev] || 0 : -1; if (lv > top) { top = lv; name = p.ev; } });
+  return name;
+}
+function emSwCard(E, sid) {
+  var s = E.D.software[sid], band = emSwBand(E, sid), T = E.T;
+  var swBits = [emMk("b", null, { text: s ? [s.name, s.version].filter(Boolean).join(" ") : sid }), emMk("span", "pk-em-rw", { text: E.TH[band + "Text"] || "" })];
+  if (s) {
+    swBits.push(emMk("br"), emWord(E, "eos") + ": " + emDay(E, s.eos) + " · " + emWord(E, "eol") + ": " + emDay(E, s.eol));
+    if (s.ext) swBits.push(emMk("br"), emWord(E, "ext") + ": " + emDay(E, s.ext), s.extNote ? emMk("span", "pk-em-src", { text: " (" + s.extNote + ")" }) : null);
+    ["note", "about"].forEach(function (k) { if (s[k]) swBits.push(emMk("br"), emMk("span", "pk-em-src", { text: s[k] })); });
+    if (s.url) swBits.push(emMk("br"), emOutLink(s.url, T.productPage));
+    if (s.src) swBits.push(emMk("br"), emMk("span", "pk-em-src", { text: emWord(E, "source") + ": " + s.src + (s.conf ? " (" + s.conf + ")" : "") }));
+  }
+  return emMk("div", "pk-em-risk pk-em-" + band, null, swBits);
+}
+function emInsideRow(E, k) {
+  var t = emTally(E, k, true), words = emTallyWords(E, t), first = [k.kind === "layer" ? emLayerWords(E, k) : emGoBtn(E, k.id)];
+  if (k.off) first.push(" ", emMk("span", "pk-em-tag pk-em-t-off", { text: emWord(E, "tagOff") }));
+  if (k.sub) first.push(emMk("br"), emMk("span", "pk-em-src", { text: k.sub }));
+  var mark = t.band === "none" ? null : emMk("span", "pk-em-info pk-em-sm pk-em-" + t.band, { title: words, "aria-label": words, role: "img", text: "i" });
+  return emMk("tr", null, null, [emMk("td", null, null, first), emMk("td", "pk-em-mk", null, [mark])]);
+}
+function emBoxPane(E, id, quiet) {
+  var n = E.byId[id], T = E.T;
+  if (!n) return;
+  E.v.pane = id;
+  var env = E.envs[n.envTag], out = [];
+  emPaneOpen(E, (n.kindLabel || "") + (env ? " · " + env.label : ""), n.label);
+  var flow = E.v.flow && E.flows[E.v.flow];
+  if (flow) out.push(emMk("p", null, null, [emBtn("pk-em-nl", { "data-back": "1", text: "← " + emWord(E, "backTo") + " " + flow.label })]));
+  var trail = emTrail(E, id);
+  if (trail.length) {
+    var crumbs = emMk("p", "pk-em-crumbs");
+    trail.forEach(function (t, i) { emAdd(crumbs, [i ? " › " : null, t.id ? emGoBtn(E, t.id) : t.words]); });
+    out.push(crumbs);
+  }
+  out.push(emSubhead(T.acrossStates), emMk("div", "pk-em-statesrow", null, E.D.states.map(function (s) {
+    return emMk("span", emLives(n, s.id) ? "pk-em-on" : null, { title: s.label || null, text: s.short || s.id });
+  })));
+  if (n.chg) E.D.states.forEach(function (s) { if (n.chg[s.id]) out.push(emLabelled(s.short || s.id, n.chg[s.id])); });
+  var ids = emProvFor(E, n), ev = n.ev || emBestEvidence(E, ids);
+  if (ev) out.push(emMk("p", "pk-em-howknow", null, [emWord(E, "howWeKnow") + ":", emMeter(E, ev, ids, n.id), emMk("span", null, { text: emEvWord(E, ev) })]));
+  if (n.sub && n.kind === "place") out.push(emMk("p", "pk-em-lead", { text: n.sub }));
+  if (n.role) out.push(emMk("p", null, { text: n.role }));
+  if (n.fate) out.push(emLabelled(T.fate, n.fate));
+  if (n.about || n.url) out.push(emMk("div", "pk-em-product", null, [n.about ? emMk("p", null, { text: n.about }) : null,
+    n.url ? emMk("p", null, null, [emOutLink(n.url, n.urlText || T.productPage)]) : null]));
+  var run = emOwner(E, n);
+  if (run) {
+    var how = ((T.runBy || {})[run.by] || run.by || "") + (run.ev && run.ev !== "records" ? "; " + emEvWord(E, run.ev) : "");
+    out.push(emLabelled(T.whoRuns, emMk("span", null, null, [(run.who || "") + " ", emMk("span", "pk-em-src", { text: "(" + how + ")" })])));
+  }
+  var mine = n.sw || [], inside = emKids(n).filter(function (k) { return emLives(k, E.v.at); });
+  if (mine.length || !inside.length) out.push(emSubhead(T.support));
+  mine.forEach(function (sid) { out.push(emSwCard(E, sid)); });
+  if (!mine.length && !inside.length) out.push(emMk("p", "pk-em-src", { text: emWord(E, "noLifecycle") }));
+  if (n.facts && n.facts.length) out.push(emSubhead(T.detail), emMk("table", null, null, n.facts.map(function (f) {
+    return emMk("tr", null, null, [emMk("th", null, { text: f[0] }), emMk("td", null, { text: f[1] })]);
+  })));
+  if (E.alt[n.id]) out.push(emLabelled(T.alsoDrawn, emGoBtn(E, E.alt[n.id])));
+  if (inside.length) out.push(emSubhead(emWord(E, "inside") + " (" + inside.length + ")"),
+    emMk("table", null, null, inside.map(function (k) { return emInsideRow(E, k); })));
+  if (n.src && n.src.length) out.push(emSubhead(T.sources), n.src.map(function (s) { return emMk("p", "pk-em-src", { text: s }); }));
+  var log = emLogFor(E, n.id);
+  if (log.length) out.push(emSubhead(T.changeHistory), emLogBlock(E, log));
+  emPaneFill(E, out);
+  if (!quiet) { E.side.querySelector(".pk-em-x").focus(); emHashWrite(E); }
+}
+function emHopBits(E, hop, num) {
+  return [emMk("span", "pk-em-num", { text: num }), emBtn("pk-em-nl", { "data-step": hop.node || "", text: hop.label || hop.node || "" }),
+    emMeter(E, hop.ev, hop.prov, hop.node), hop.detail ? emMk("div", "pk-em-d", { text: hop.detail }) : null];
+}
+function emFlowPane(E, quiet) {
+  var f = E.flows[E.v.flow];
+  if (!f) return;
+  E.v.pane = "flow";
+  emPaneOpen(E, f.kind, f.label);
+  var list = emMk("ol", "pk-em-path");
+  (f.hops || []).forEach(function (hop, i) {
+    var num = String(i + 1), key = emHopKey(f, i), open = !!E.v.sub[key];
+    var item = emMk("li", "pk-em-" + (hop.ev || "records"), null, emHopBits(E, hop, num));
+    if (hop.sub) {
+      item.appendChild(emBtn("pk-em-drill", { "data-drill": key, "aria-expanded": emTF(open),
+        text: open ? emWord(E, "closeHop") : emWord(E, "openHop").replace("{n}", hop.sub.length) }));
+      if (open) item.appendChild(emMk("ol", "pk-em-path", null, hop.sub.map(function (s, j) {
+        return emMk("li", "pk-em-" + (s.ev || "records"), null, emHopBits(E, s, num + "." + (j + 1)));
+      })));
+    }
+    list.appendChild(item);
+  });
+  emPaneFill(E, [f.summary ? emMk("p", null, { text: f.summary }) : null, list]);
+  if (!quiet) emHashWrite(E);
+}
+function emAboutPane(E) {
+  var D = E.D, out = [];
+  E.v.pane = "about";
+  emPaneOpen(E, "", E.T.aboutTitle);
+  if (D.about) out.push(emMk("p", null, { text: D.about }));
+  [["sources", D.sources], ["limits", D.limits]].forEach(function (part) {
+    if (!part[1] || !part[1].length) return;
+    out.push(emSubhead(E.T[part[0]]));
+    part[1].forEach(function (s) { out.push(emMk("p", "pk-em-src", { text: s })); });
+  });
+  if (E.log.length) out.push(emSubhead(E.T.changeHistory), emLogBlock(E, E.log));
+  emPaneFill(E, out);
+  emHashWrite(E);
+}
+function emJump(E, id) {
+  emOpenAncestors(E, id);
+  emDraw(E);
+  var found = null;
+  each(E.grid.querySelectorAll("[data-id]"), function (e) { if (!found && e.getAttribute("data-id") === id) found = e; });
+  if (!found) return;
+  try { found.scrollIntoView({ block: "center", inline: "center" }); } catch (x) { found.scrollIntoView(); }
+  found.classList.add("pk-em-flash");
+  setTimeout(function () { found.classList.remove("pk-em-flash"); }, 1500);
+}
+
+/* ── the view in the page's address: s (point in time), f (flow), n (box) ── */
+function emHashWrite(E) {
+  if (!E.first) return;
+  var v = E.v, parts = ["s=" + encodeURIComponent(v.at)];
+  if (v.flow) parts.push("f=" + encodeURIComponent(v.flow));
+  if (v.pane && E.byId[v.pane]) parts.push("n=" + encodeURIComponent(v.pane));
+  var want = parts.join("&"), have = location.hash.replace(/^#/, "");
+  if (want !== have && (v.touched || /(?:^|&)s=/.test(have))) setHash(want);
+}
+function emHashRead() {
+  var got = {}, text = location.hash.replace(/^#/, ""), pat = /(?:^|&)([sfn])=([^&]*)/g, m;
+  while ((m = pat.exec(text))) { try { got[m[1]] = decodeURIComponent(m[2]); } catch (x) {} }
+  return got;
+}
+
+/* ── the controls ── */
+function emChip(attr, value, words, title, colour) {
+  var a = { "aria-pressed": "false", title: title || null };
+  a[attr] = value;
+  if (colour) a["--c"] = colour;
+  return emBtn("pk-em-chip", a, [emMk("span", "pk-em-cdot"), words]);
+}
+function emRail(E) {
+  var T = E.T, D = E.D, TH = E.TH, ident = E.ident, out = [];
+  function railSay(k) { return T[k] || ""; }
+  function heading(k, forId) { out.push(emMk("p", "pk-em-h", null, [forId ? emMk("label", null, { "for": forId, text: railSay(k) }) : railSay(k)])); }
+  function legend(rows) { out.push(emMk("div", "pk-em-legend", null, rows.map(function (r) { return emMk("span", null, null, r); }))); }
+  function railTool(k, words, pressed) { out.push(emBtn("pk-em-tool", { "data-em": k, "aria-pressed": pressed === undefined ? null : emTF(pressed), text: words })); }
+  function tag(kind, k) { return emMk("span", "pk-em-tag pk-em-t-" + kind, { text: railSay(k) }); }
+  function key(cls) { return emMk("@svg", "pk-em-key", { width: 30, height: 10, "aria-hidden": "true" }, [emMk("@line", "pk-em-fl " + cls, { x1: 0, y1: 5, x2: 30, y2: 5 })]); }
+  function railBand(band) { return emMk("span", "pk-em-info pk-em-" + band, { "aria-hidden": "true", text: "i" }); }
+  out.push(emMk("div", "pk-em-top", null, [emMk("p", "pk-em-name", { text: D.title || "" }), D.lede ? emMk("p", "pk-em-lede", { text: D.lede }) : null,
+    D.asof ? emMk("p", "pk-em-asof", { text: D.asof }) : null, emBtn("pk-em-tool", { "data-em": "fill", "aria-pressed": "false" })]));
+  heading("state");
+  out.push(emMk("div", "pk-em-steps", { role: "group", "aria-label": railSay("statesLabel") }, D.states.map(function (s) {
+    return emBtn("pk-em-step", { "data-em-state": s.id, title: s.label || null }, [emMk("b", null, { text: s.short || s.label || s.id }), emMk("small", null, { text: s.when || "" })]);
+  })));
+  out.push(emMk("p", "pk-em-hint", { text: railSay("stateHint") }));
+  railTool("chg", railSay("showChanges"), true);
+  legend([[tag("new", "tagNew"), railSay("legendNew")], [tag("chg", "tagChanged"), railSay("legendChanged")],
+    [tag("go", "tagLeaving"), railSay("legendLeaving")], [tag("gone", "tagGone"), railSay("legendGone")]]);
+  if (E.modes.length) {
+    heading("groupBy", ident + "-mode");
+    out.push(emMk("select", null, { "data-em": "mode", id: ident + "-mode" }, E.modes.map(function (k) {
+      return emMk("option", null, { value: k, text: E.modeName[k] });
+    }).concat([emMk("option", null, { value: "", text: railSay("groupNone") })])));
+  }
+  heading("overlays");
+  railTool("who", railSay("whoRuns"), false);
+  var runs = T.runBy || {};
+  legend(["us", "supplier", "shared"].map(function (by) { return [emMk("span", "pk-em-swatch pk-em-run-" + by), runs[by] || ""]; }));
+  if (D.flows.some(function (f) { return f.integ; })) { railTool("integ", railSay("allIntegrations"), false); legend([[key("pk-em-integ records"), railSay("integHint")]]); }
+  if (D.flows.length) {
+    heading("flows", ident + "-flow");
+    out.push(emMk("select", null, { "data-em": "flow", id: ident + "-flow", "aria-label": railSay("flowLabel") }));
+    var ev = T.evidence || {};
+    legend(["measured", "records", "inferred"].map(function (k) { return [key(k), ev[k] || ""]; }));
+  }
+  heading("layers");
+  var chips = [];
+  for (var i = D.layers.length - 1; i >= 0; i -= 1) chips.push(emChip("data-em-layer", D.layers[i].id, D.layers[i].label, D.layers[i].desc, null));
+  out.push(emMk("div", "pk-em-chips", { role: "group", "aria-label": railSay("layersLabel") }, chips));
+  if (D.envs.length) {
+    heading("environments");
+    out.push(emMk("div", "pk-em-chips", { role: "group", "aria-label": railSay("envsLabel") }, D.envs.map(function (x) { return emChip("data-em-env", x.id, x.label, null, x.colour); })));
+  }
+  heading("find", ident + "-q");
+  out.push(emMk("input", null, { type: "search", "data-em": "q", id: ident + "-q", placeholder: railSay("findPlaceholder"), "aria-label": railSay("findLabel") }));
+  out.push(emMk("div", "pk-em-row", null, [emBtn("pk-em-tool", { "data-em": "openall", text: railSay("openAll") }), emBtn("pk-em-tool", { "data-em": "foldall", text: railSay("foldAll") })]));
+  heading("endOfSupport");
+  legend([[railBand("red"), TH.redText || ""], [railBand("amber"), TH.amberText || ""], [railBand("ok"), TH.okText || ""],
+    [railBand("unknown"), TH.unknownText || ""], [TH.groupText || ""]]);
+  heading("aboutTitle");
+  railTool("about", railSay("about"));
+  return out;
+}
+function emBuild(E) {
+  E.grid = emMk("div", "pk-em-grid");
+  E.stage = emMk("div", "pk-em-main", null, [emMk("div", "pk-em-state", null, [emBtn("pk-em-ctltog", { "data-em": "ctl", "aria-expanded": "true" }),
+    emMk("span", null, { "data-em": "statebox" })]), E.grid]);
+  E.sideBody = emMk("div", "pk-em-pbd");
+  E.side = emMk("aside", "pk-em-panel", { hidden: true }, [emMk("div", "pk-em-phd", null, [
+    emMk("div", null, null, [emMk("p", "pk-em-pk"), emMk("p", "pk-em-ph", { role: "heading", "aria-level": "2" })]),
+    emBtn("pk-em-x", { "aria-label": emWord(E, "close"), text: "×" })]), E.sideBody]);
+  E.pop = emMk("div", "pk-em-pop", { role: "dialog", "aria-label": emWord(E, "whereFrom"), hidden: true });
+  E.shell = emMk("div", "pk-em-app", null, [emMk("div", "pk-em-ctl", null, emRail(E)), E.stage, E.side, E.pop]);
+  E.fig.insertBefore(E.shell, E.fig.querySelector(".pk-em-list"));
+  E.fig.classList.add("pk-em-on");
+  emLegendDim(E, "who", false);
+  emLegendDim(E, "integ", false);
+}
+function emFull(E, on) {
+  var b = emQ(E, "fill");
+  E.v.full = on;
+  E.fig.classList.toggle("pk-em-filled", on);
+  root.classList.toggle("pk-em-fill", on);
+  emPress(b, on);
+  b.textContent = emWord(E, on ? "leaveWindow" : "fillWindow");
+}
+function emRailShow(E, on) {
+  var b = emQ(E, "ctl"), say = emWord(E, on ? "hideControls" : "showControls");
+  E.v.rail = on;
+  E.shell.classList.toggle("pk-em-noctl", !on);
+  b.setAttribute("aria-expanded", emTF(on));
+  b.setAttribute("aria-label", say);
+  b.title = say;
+  b.textContent = on ? "«" : "»";
+}
+
+/* ── what a click does: the named tools first, then by attribute ── */
+var EM_TOOLS = {
+  fill: function (E) { emFull(E, !E.v.full); },
+  ctl: function (E) { emRailShow(E, !E.v.rail); },
+  chg: function (E, b) { E.v.marks = !E.v.marks; emPress(b, E.v.marks); emLegendDim(E, "chg", E.v.marks); emDraw(E); },
+  who: function (E, b) { E.v.owners = !E.v.owners; emPress(b, E.v.owners); emLegendDim(E, "who", E.v.owners); emDraw(E); },
+  integ: function (E, b) { E.v.wires = !E.v.wires; emPress(b, E.v.wires); emShowFlowNow(E); },
+  about: function (E) { emAboutPane(E); },
+  openall: function (E) {
+    var v = E.v;
+    E.D.layers.forEach(function (l) { v.rows[l.id] = true; });
+    E.D.envs.forEach(function (x) { v.envs[x.id] = true; });
+    for (var id in v.open) if (E.byId[id] && (E.byId[id].kind === "layer" || E.byId[id].kind === "env")) delete v.open[id];
+    v.geoFold = {};
+    emDraw(E);
+  },
+  foldall: function (E) { E.v.rows = {}; E.v.envs = {}; E.v.open = {}; emDraw(E); }
+};
+var EM_ANYWHERE = [
+  ["data-em-state", function (E, id) { E.v.at = id; emDraw(E); }],
+  ["data-em-layer", emRowToggle],
+  ["data-em-env", emEnvToggle],
+  ["data-drill", function (E, key) { E.v.sub[key] = !E.v.sub[key]; emPickFlow(E, E.v.flow); }],
+  ["data-back", function (E) { emFlowPane(E); }],
+  ["data-step", function (E, id) { if (id) emJump(E, id); }],
+  ["data-go", function (E, id) { emJump(E, id); emBoxPane(E, id); }]
+];
+var EM_IN_GRID = [
+  ["data-row", emRowToggle],
+  ["data-geoall", function (E) {
+    var fold = !E.D.geos.every(function (g) { return E.v.geoFold[g.id]; });
+    E.D.geos.forEach(function (g) { E.v.geoFold[g.id] = fold; });
+    emDraw(E);
+  }],
+  ["data-geo", function (E, id) { E.v.geoFold[id] = !E.v.geoFold[id]; emDraw(E); }],
+  ["data-fold", function (E, id) {
+    var n = E.byId[id];
+    if (!n) return;
+    E.v.open[id] = !(emOpen(E, n) || !!(E.v.query && n.holds));
+    emDraw(E);
+  }]
+];
+function emRoute(E, t, table) {
+  for (var i = 0; i < table.length; i += 1) {
+    var hit = t.closest("[" + table[i][0] + "]");
+    if (hit) { table[i][1](E, hit.getAttribute(table[i][0])); return true; }
+  }
+  return false;
+}
+function emClick(E, e) {
+  var t = e.target;
+  if (!t || !t.closest) return;
+  E.v.touched = true;
+  var meter = t.closest("[data-pop]");
+  if (meter) { e.preventDefault(); emPopOpen(E, meter); return; }
+  if (t.closest("[data-popclose]")) { emPopClose(E); return; }
+  if (!t.closest(".pk-em-pop")) emPopClose(E);
+  var named = t.closest("[data-em]"), act = named && EM_TOOLS[named.getAttribute("data-em")];
+  if (act) { act(E, named); return; }
+  if (t.closest(".pk-em-x") && E.side.contains(t)) { emPaneHide(E); emHashWrite(E); return; }
+  if (emRoute(E, t, EM_ANYWHERE) || !E.grid.contains(t) || emRoute(E, t, EM_IN_GRID)) return;
+  var holder = t.closest("[data-id]"), id = holder && holder.getAttribute("data-id"), n = id && E.byId[id];
+  if (!n) return;
+  if (t.closest(".pk-em-info")) { emBoxPane(E, id); return; }
+  if (!t.closest(".pk-em-tog, .pk-em-txt")) return;
+  var inner = emKids(n).filter(function (k) { return emVisible(E, k) && (n.kind !== "place" || k.ground); });
+  if (!inner.length) { emBoxPane(E, id); return; }
+  E.v.open[id] = !emShowsInside(E, n);
+  emDraw(E);
+}
+function emKey(E, e) {
+  if (e.key !== "Escape") return;
+  if (!E.pop.hidden) { emPopClose(E); e.stopPropagation(); return; }
+  if (E.v.pane) { emPaneHide(E); emHashWrite(E); e.stopPropagation(); return; }
+  if (E.v.full && !E.fig.hasAttribute("data-pk-fill")) emFull(E, false);
+}
+function emListen(E) {
+  var mode = emQ(E, "mode"), pick = emQ(E, "flow"), find = emQ(E, "q"), wait = 0, frame = 0;
+  var quiet = emPopClose.bind(null, E), redraw = emShowFlowNow.bind(null, E);
+  emOn(E.shell, "click", emClick.bind(null, E));
+  emOn(E.shell, "keydown", emKey.bind(null, E));
+  emOn(mode, "change", function () { E.v.mode = mode.value || null; emApplyGrouping(E); emDraw(E); });
+  emOn(pick, "change", function () { E.v.touched = true; emPickFlow(E, pick.value); });
+  emOn(find, "input", function () {
+    clearTimeout(wait);
+    wait = setTimeout(function () { E.v.query = find.value.trim().toLowerCase(); emDraw(E); }, 150);
+  });
+  emOn(E.stage, "scroll", quiet, { passive: true });
+  emOn(E.sideBody, "scroll", quiet, { passive: true });
+  emOn(doc, "click", function (e) { if (!E.pop.hidden && !E.shell.contains(e.target)) quiet(); });
+  if (window.ResizeObserver) new ResizeObserver(function () { cancelAnimationFrame(frame); frame = requestAnimationFrame(redraw); }).observe(E.stage);
+  else addEventListener("resize", redraw);
+}
+function estateMap(fig) {
+  var D;
+  try { D = JSON.parse(fig.querySelector("script.pk-em-data").textContent); } catch (x) { return null; }
+  var E = emModel(fig, D), asked = E.first ? emHashRead() : {};
+  emBuild(E);
+  emListen(E);
+  if (asked.s && E.order.indexOf(asked.s) !== -1) E.v.at = asked.s;
+  emApplyGrouping(E);
+  emFull(E, E.v.full);
+  emRailShow(E, true);
+  if (asked.f && E.flows[asked.f]) emPickFlow(E, asked.f);
+  else emDraw(E);
+  if (asked.n && E.byId[asked.n]) { emJump(E, asked.n); emBoxPane(E, asked.n, true); }
+  return E;
+}
+function initEstates() {
+  each(doc.querySelectorAll("figure.pk-estate"), function (fig) {
+    if (fig.classList.contains("pk-em-on") || !fig.querySelector("script.pk-em-data")) return;
+    var E = estateMap(fig);
+    if (E) estates.push(E);
+  });
+}
+on("built", initEstates);
+/* pk:end estate-map */
+
 /* ── wiring ─────────────────────────────────────────────────────────────── */
 function init() {
   root.classList.add("pk", "pk-js");

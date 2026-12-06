@@ -640,6 +640,8 @@ USES = {
     "copy-blocks": ("<pre>make check</pre>", "<figure><pre>a drawing in text</pre></figure>"),
     "section-links": ("<h3>Soil</h3>", "<header><h2>Masthead</h2></header><h1>Title</h1>"),
     "map": ('<figure class="pk-map"><svg viewBox="0 0 9 9"></svg></figure>', '<div class="pk-map"><p>a note</p></div>'),
+    "estate-map": ('<figure class="pk-estate"><figcaption>An estate</figcaption></figure>',
+                   '<div class="pk-estate"><p>a note</p></div>'),
 }
 
 
@@ -817,3 +819,224 @@ def test_a_map_across_the_antimeridian_keeps_each_coast_whole_and_draws_nothing_
     assert max(xs) - min(xs) == pytest.approx(3 * unit, abs=0.5), "three degrees wide, not the world"
     dot = float(re.search(r'class="pk-map-dot" cx="([-\d.]+)"', fig).group(1))
     assert dot == pytest.approx((-177.45 + 360 - 171.35) * unit, abs=0.5)
+
+
+# ── estate maps ─────────────────────────────────────────────────────────────
+
+def _estate(**more):
+    """A small invented estate: two rooms, three points in time, one flow."""
+    model = {
+        "title": "Workshop estate",
+        "states": [{"id": "now", "label": "Now"}, {"id": "mid", "label": "Midway"}, {"id": "end", "label": "Finished"}],
+        "layers": [{"id": "room", "label": "Rooms"}, {"id": "host", "label": "Servers"},
+                   {"id": "app", "label": "Applications"}, {"id": "api", "label": "Interfaces", "within": "app"}],
+        "geos": [{"id": "town", "label": "Town", "places": ["east", "west"]}],
+        "places": [
+            {"id": "east", "label": "East room",
+             "layers": {"host": [{"id": "srv", "label": "Server", "sw": ["os-a", "os-z"],
+                                  "children": [{"id": "vm", "label": "Guest", "in": ["now", "mid", "end"]},
+                                               {"id": "old", "label": "Old guest", "in": ["now", "end"]}],
+                                  "in": ["now", "mid"]},
+                                 {"id": "agent", "label": "Agent",
+                                  "perPlace": {"east": {"sub": "east copy"}, "west": {"sub": "west copy"}}}],
+                        "app": [{"id": "shop", "label": "Shop", "src": ["Survey"]}],
+                        "api": [{"id": "shop-api", "label": "Shop API"}]},
+             "ground": [{"id": "door", "label": "Door"}]},
+            {"id": "west", "label": "West room",
+             "layers": {"host": [{"id": "srv", "label": "Server"}]}},
+        ],
+        "software": {"os-a": {"name": "Base OS", "version": "9", "eol": "2031-06-30"}},
+        "provenance": {"p1": {"title": "Survey of the rooms", "ev": "measured", "when": "2030-02-01"}},
+        "who_runs": {"shop": {"by": "supplier", "who": "Example Hosting"}},
+        "flows": [{"id": "order", "kind": "Journey", "label": "An order",
+                   "hops": [{"node": "shop", "label": "Order taken"},
+                            {"node": "srv", "label": "Stored", "sub": [{"node": "vm", "label": "Written"}]}]}],
+        "integrations": [{"id": "feed", "label": "Stock feed", "from": {"node": "shop"}, "via": ["shop-api"],
+                          "to": {"node": "west/agent"}, "data": "stock levels", "ev": "records",
+                          "source": {"title": "Interface list", "date": "2030-01"}},
+                         {"id": "back", "label": "Returns", "from": {"node": "west/agent"}, "to": {"node": "shop"},
+                          "source": {"title": "Interface list", "date": "2030-01"}}],
+    }
+    model.update(more)
+    return model
+
+
+def _ids(pm):
+    from pagekit.estatemap import _boxes
+    return [b["id"] for place in pm["places"] for b in _boxes(place)]
+
+
+def test_prepare_copies_a_per_place_box_into_each_place_named():
+    pm = kit.prepare_estate(_estate())
+    east, west = pm["places"]
+    east_host = next(c for c in east["children"] if c["id"] == "east:host")
+    west_host = next(c for c in west["children"] if c["id"] == "west:host")
+    assert [b["id"] for b in east_host["children"]] == ["srv", "east/agent"], "the listing place keeps its position"
+    assert [b["id"] for b in west_host["children"]] == ["srv~2", "west/agent"], "another place gets it at the end"
+    assert west_host["children"][1]["sub"] == "west copy" and "perPlace" not in west_host["children"][1]
+
+
+def test_prepare_folds_a_within_layer_inside_its_host_and_puts_ground_boxes_last():
+    pm = kit.prepare_estate(_estate())
+    east = pm["places"][0]
+    assert [c["id"] for c in east["children"]] == ["east:host", "east:app", "door"]
+    app = east["children"][1]
+    assert app["kind"] == "layer" and app["children"][0]["id"] == "east:api", "the upper layer first"
+    assert [c["id"] for c in app["children"]] == ["east:api", "shop"]
+    assert east["children"][2]["ground"] is True
+
+
+def test_prepare_keeps_a_box_within_its_parents_states_and_drops_every_state():
+    pm = kit.prepare_estate(_estate())
+    index = {b["id"]: b for b in _boxes_of(pm)}
+    assert index["srv"]["in"] == ["now", "mid"]
+    assert index["vm"]["in"] == ["now", "mid"], "a child never outlives its parent"
+    assert index["old"]["in"] == ["now"]
+    assert "in" not in index["shop"], "a box in every state carries no list"
+    every = kit.prepare_estate(_estate(places=[{"id": "p", "layers": {"host": [{"id": "x", "in": ["end", "now", "mid"]}]}}]))
+    assert "in" not in _boxes_of(every)[-1]
+
+
+def _boxes_of(pm):
+    from pagekit.estatemap import _boxes
+    return [b for place in pm["places"] for b in _boxes(place)]
+
+
+def test_prepare_makes_every_id_unique():
+    ids = _ids(kit.prepare_estate(_estate()))
+    assert len(ids) == len(set(ids)) and "srv~2" in ids
+    three = kit.prepare_estate(_estate(places=[{"id": "p", "layers": {"host": [{"id": "x"}, {"id": "x"}, {"id": "x"}]}}]))
+    assert [b["id"] for b in _boxes_of(three) if b["id"].startswith("x")] == ["x", "x~2", "x~3"]
+
+
+def test_prepare_turns_integrations_into_flows_with_one_source_entry_each():
+    from pagekit.estatemap import DEFAULT_TEXT
+    pm = kit.prepare_estate(_estate())
+    feed = next(f for f in pm["flows"] if f["id"] == "int:feed")
+    assert feed["integ"] is True and feed["kind"] == DEFAULT_TEXT["integrationKind"]
+    assert [h["node"] for h in feed["hops"]] == ["shop", "shop-api", "west/agent"]
+    assert feed["hops"][1]["label"] == "Shop API", "a via hop is labelled with its box's own label"
+    assert "stock levels" in feed["summary"]
+    back = next(f for f in pm["flows"] if f["id"] == "int:back")
+    assert feed["hops"][0]["prov"] == back["hops"][0]["prov"] == ["int-source-1"], "one entry per distinct source"
+    assert pm["provenance"]["int-source-1"] == {"title": "Interface list", "ev": "records", "when": "2030-01"}
+
+
+def test_prepare_stamps_provenance_from_sources_and_attaches_who_runs():
+    pm = kit.prepare_estate(_estate(), src_prov={"Survey": "p1"})
+    index = {b["id"]: b for b in _boxes_of(pm)}
+    assert index["shop"]["prov"] == ["p1"]
+    assert index["shop"]["run"] == {"by": "supplier", "who": "Example Hosting"}
+    by_call = kit.prepare_estate(_estate(), src_prov=lambda s: ["p1"] if s == "Survey" else None)
+    assert {b["id"]: b for b in _boxes_of(by_call)}["shop"]["prov"] == ["p1"]
+    assert "prov" not in {b["id"]: b for b in _boxes_of(kit.prepare_estate(_estate()))}["shop"]
+
+
+def test_prepare_leaves_the_callers_model_alone_and_is_idempotent():
+    model = _estate()
+    before = json.dumps(model, sort_keys=True)
+    pm = kit.prepare_estate(model)
+    assert json.dumps(model, sort_keys=True) == before
+    assert kit.prepare_estate(pm) == pm
+
+
+def test_check_returns_software_with_no_lifecycle_entry():
+    assert kit.check_estate(_estate()) == ["os-z"]
+
+
+@pytest.mark.parametrize(("change", "named"), [
+    (lambda m: m["flows"][0]["hops"].append({"node": "nowhere"}), "flow order: hop 3 names no box: nowhere"),
+    (lambda m: m["flows"][0]["hops"][1]["sub"].append({"node": "ghost"}), "flow order: hop 2.2 names no box: ghost"),
+    (lambda m: m["integrations"][0]["via"].append("lost"), "integration feed: hop 3 names no box: lost"),
+    (lambda m: m["flows"][0]["hops"][0].update(prov=["p9"]), "flow order: hop 1 cites provenance with no entry: p9"),
+    (lambda m: m["places"][1]["layers"]["host"][0].update(prov=["p8"]), "box srv~2: cites provenance with no entry: p8"),
+    (lambda m: m["who_runs"].update(gone={"by": "us"}), "who_runs names no box: gone"),
+])
+def test_check_refuses_a_model_that_names_what_is_not_there(change, named):
+    model = _estate()
+    change(model)
+    with pytest.raises(kit.EstateModelError) as got:
+        kit.check_estate(model)
+    assert named in str(got.value).splitlines()
+    with pytest.raises(kit.EstateModelError):
+        kit.estatemap(model)
+
+
+def test_check_lists_every_offence_at_once_and_sees_provenance_from_sources():
+    model = _estate()
+    model["flows"][0]["hops"].append({"node": "a"})
+    model["who_runs"]["b"] = {"by": "us"}
+    with pytest.raises(kit.EstateModelError) as got:
+        kit.check_estate(model)
+    assert len(str(got.value).splitlines()) == 2
+    with pytest.raises(kit.EstateModelError, match="box shop: cites provenance with no entry: p7"):
+        kit.check_estate(_estate(), src_prov={"Survey": "p7"})
+
+
+def test_an_estate_map_embeds_its_model_so_nothing_in_it_can_close_the_script():
+    fig = kit.estatemap(_estate(title="A </script><script>alert(1)</script> & \u2028 <!--"), ident="e")
+    data = fig.split('<script type="application/json" class="pk-em-data">')[1].split("</script>")[0]
+    assert "<" not in data and ">" not in data and "&" not in data and "\u2028" not in data
+    assert json.loads(data)["title"] == "A </script><script>alert(1)</script> & \u2028 <!--"
+    assert fig.count("</script>") == 1
+    assert "<script>alert" not in fig
+
+
+def test_an_estate_map_fills_its_words_from_defaults_and_takes_the_models():
+    from pagekit.estatemap import DEFAULT_TEXT
+    pm = kit.prepare_estate(_estate())
+    assert pm["text"] == DEFAULT_TEXT and pm["thresholds"]["red"] == "today"
+    ours = kit.prepare_estate(_estate(text={"flows": "Journeys", "evidence": {"measured": "Seen"}},
+                                      thresholds={"redWindowMonths": 6}))
+    assert ours["text"]["flows"] == "Journeys" and ours["text"]["listHint"] == DEFAULT_TEXT["listHint"]
+    assert ours["text"]["evidence"]["measured"] == "Seen"
+    assert ours["text"]["evidence"]["records"] == DEFAULT_TEXT["evidence"]["records"]
+    assert ours["thresholds"]["redWindowMonths"] == 6 and ours["thresholds"]["red"] == "today"
+    fig = kit.estatemap(_estate(text={"listHint": "Every box, listed"}))
+    assert '<p class="pk-em-lhead">Every box, listed</p>' in fig
+
+
+def test_an_estate_map_lists_every_box_and_flow_for_scripting_off_and_print():
+    fig = kit.estatemap(_estate(), ident="e")
+    lists = fig.split('<div class="pk-em-list">')[1].split('<script type="application/json"')[0]
+    for bid in _ids(kit.prepare_estate(_estate())):
+        assert f'<li data-em-id="{bid}">' in lists, bid
+    assert lists.index('data-em-id="east"') < lists.index('data-em-id="west"')
+    assert "Base OS 9" in lists and "30 Jun 2031" in lists
+    assert "An order" in lists and "<ol><li>Written</li></ol>" in lists
+    assert "Stock feed" in lists
+
+
+def test_an_estate_map_shows_an_as_of_line_only_when_the_model_has_one():
+    assert "pk-em-asof" not in kit.estatemap(_estate())
+    assert '<span class="pk-em-asof">As of March 2030</span>' in kit.estatemap(_estate(asof="As of March 2030"))
+
+
+def test_an_estate_map_keeps_only_a_colour_that_names_a_token():
+    pm = kit.prepare_estate(_estate(envs=[{"id": "a", "c": "accent"}, {"id": "b", "c": "red;background:url(x)"}]))
+    assert pm["envs"][0]["c"] == "accent" and "c" not in pm["envs"][1]
+
+
+def test_a_page_with_an_estate_map_carries_the_feature_and_only_then():
+    with_map = kit.page("Estate", body=kit.estatemap(_estate()))
+    assert "estate-map" in kit.features_carried(with_map)
+    assert "function estateMap(" in with_map and ".pk-em-app" in with_map and kit.check(with_map) == []
+    without = kit.page("Estate", body="<p>No diagram.</p>")
+    assert "function estateMap(" not in without and ".pk-em-app" not in without
+
+
+def test_an_estate_map_page_opens_filling_the_window():
+    out = kit.estatemap_page(_estate(lede="What runs where."))
+    assert 'data-pk-fill="on"' in out and "<title>Workshop estate" in out
+    assert 'content="What runs where."' in out
+    assert 'data-pk-fill' not in kit.estatemap(_estate())
+
+
+def test_the_estate_page_builds_and_passes_both_checks(tmp_path):
+    dest = tmp_path / "estate.html"
+    out = subprocess.run([sys.executable, str(ROOT / "examples/estate.py"), "-o", str(dest)],
+                         capture_output=True, text=True)
+    assert out.returncode == 0, out.stdout + out.stderr
+    text = dest.read_text(encoding="utf-8")
+    assert "estate-map" in kit.features_carried(text)
+    assert '<span class="pk-em-asof">' not in text, "the sample has no as-of line"

@@ -1,0 +1,240 @@
+#!/usr/bin/env python3
+"""Build examples/estate.html: an estate map of an invented organisation.
+
+The subject is an invented ferry company's computing: two server rooms of its
+own, a cloud tenancy and two services it subscribes to, across three hosting
+geographies, at three points in time as it moves out of one room. Every name,
+date and figure is invented; product names are of common public software,
+with versions and support dates made up for the sample. The page opens with
+the diagram filling the window. The browser probe drives every control.
+
+    python3 examples/estate.py [-o OUT.html]
+
+The page is built on demand and not kept in the repository (it is ignored).
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "src"))
+import pagekit  # noqa: E402
+
+BRAND = {
+    "name": "Example Ferries",
+    "palette": {"primary": "#1f5f8b", "secondary": "#16324f", "accent": "#3f7d4e",
+                "attention": "#a4461c", "neutral": "#585b60", "divider": "#c4c7cc"},
+}
+
+
+def box(id_: str, label: str, sub: str = "", icon: str = "server", states: list[str] | None = None, **more: object) -> dict:
+    """A box; ``states`` lists the points in time it exists at (all, if not given)."""
+    out: dict = {"id": id_, "label": label, "icon": icon, **more}
+    if sub:
+        out["sub"] = sub
+    if states:
+        out["in"] = states
+    return out
+
+
+MODEL: dict = {
+    "title": "Where our systems run",
+    "lede": "Our two server rooms, our cloud tenancy and the services we subscribe to, as we move out of the depot room.",
+    "states": [
+        {"id": "now", "short": "Now", "when": "2030", "label": "Where we are now",
+         "summary": "Two rooms of our own, one tenancy, two services."},
+        {"id": "move", "short": "Moving", "when": "2031", "label": "While we move",
+         "summary": "The depot room's work moves to the tenancy; the maintenance log service starts."},
+        {"id": "after", "short": "After", "when": "2032", "label": "Once we have moved",
+         "summary": "The depot room is closed."},
+    ],
+    "envs": [
+        {"id": "prod", "label": "Production", "short": "Prod"},
+        {"id": "test", "label": "Test", "short": "Test", "c": "accent"},
+        {"id": "dev", "label": "Development", "short": "Dev", "c": "attn"},
+    ],
+    "layers": [
+        {"id": "room", "label": "Building and power", "desc": "Rooms, power and cooling"},
+        {"id": "net", "label": "Network", "desc": "Switches, firewalls and links"},
+        {"id": "compute", "label": "Servers and storage", "desc": "Physical hosts and storage"},
+        {"id": "platform", "label": "Platforms", "desc": "Hypervisors, databases and clusters"},
+        {"id": "app", "label": "Applications", "desc": "What staff and customers use"},
+        {"id": "iface", "label": "Interfaces", "desc": "Queues and interfaces between applications", "within": "app"},
+    ],
+    "geos": [
+        {"id": "harbour", "label": "Harbour city", "places": ["wharf"]},
+        {"id": "inland", "label": "Inland town", "places": ["depot"]},
+        {"id": "region", "label": "Cloud region", "places": ["tenancy", "ticketing", "maintlog"]},
+    ],
+    "hosts": [
+        {"id": "own", "label": "Our own rooms", "sub": "We run the rooms", "places": ["wharf", "depot"]},
+        {"id": "cloud", "label": "Public cloud provider", "sub": "Tenancy in one region", "places": ["tenancy"]},
+        {"id": "vendors", "label": "Service vendors", "sub": "We subscribe", "places": ["ticketing", "maintlog"]},
+    ],
+    "places": [
+        {"id": "wharf", "label": "Wharf server room", "sub": "Main room, beside the terminal", "icon": "site",
+         "zones": [{"id": "rack-a", "label": "Rack A"}, {"id": "rack-b", "label": "Rack B"}],
+         "ground": [box("wharf-access", "Door access control", "Card readers on both doors", "id", sw=["access-fw"])],
+         "layers": {
+             "room": [box("wharf-ups", "Uninterruptible power", "Two units, 40 minutes", "mon", sw=["ups-fw"]),
+                      box("wharf-cooling", "Cooling", "Two units, one spare", "mon", minor=True)],
+             "net": [box("core-sw", "Core switch", "Pair, stacked", "net", sw=["switch-os"], src=["Network scan, Feb 2030"]),
+                     box("fw-1", "Edge firewall", "Pair, active and standby", "fw", sw=["fw-os"], src=["Network scan, Feb 2030"],
+                         facts=[["Rules", "Reviewed each quarter"], ["Interfaces", "6"]])],
+             "compute": [box("host-a1", "Host A1", "32 cores, 512 GB", zone="rack-a", sw=["firmware-x"]),
+                         box("host-a2", "Host A2", "32 cores, 512 GB", zone="rack-a", sw=["firmware-x"]),
+                         box("host-b1", "Host B1", "16 cores, 256 GB", zone="rack-b", sw=["firmware-x"]),
+                         box("host-b2", "Host B2", "Spare, powered off", zone="rack-b", off=True, minor=True),
+                         box("san", "Shared storage", "Two shelves, 80 TB", "storage", below=True, sw=["storage-os"]),
+                         box("mon-agent", "Monitoring agent", "On every host", "mon", sw=["agent"],
+                             perPlace={"wharf": {}, "depot": {"sub": "On the depot hosts"}})],
+             "platform": [
+                 {"id": "wharf-prod", "kind": "env", "env": "prod", "label": "Production", "children": [
+                     box("hv-cluster", "Hypervisor cluster", "Three hosts", "virt", zone="rack-a", sw=["hv"], children=[
+                         box("vm-db", "Database server", "Booking data", "db", sw=["linux", "postgres"],
+                             facts=[["Size", "1.2 TB"], ["Backups", "Nightly, kept 35 days"]]),
+                         box("vm-app", "Application server", "Booking API", "vm", sw=["linux", "java"]),
+                     ]),
+                     box("k8s", "Container cluster", "Three nodes", "cluster", zone="rack-b", sw=["k8s"]),
+                 ]},
+                 {"id": "wharf-test", "kind": "env", "env": "test", "label": "Test", "children": [
+                     box("vm-test", "Test server", "Copies of production", "vm", zone="rack-b", sw=["linux"]),
+                 ]},
+             ],
+             "app": [
+                 {"id": "wharf-app-prod", "kind": "env", "env": "prod", "label": "Production", "children": [
+                     box("booking-api", "Booking API", "Takes bookings from the ticketing service", "app",
+                         chg={"move": "Moves to the new runtime"}, role="Checks seats and records each booking.",
+                         prov=["p-design"]),
+                     box("timetable", "Timetable app", "Sailings and fares", "app", prov=["p-design"]),
+                 ]},
+                 {"id": "wharf-app-dev", "kind": "env", "env": "dev", "label": "Development", "children": [
+                     box("booking-dev", "Booking API (development)", "Built nightly", "app", envTag="dev"),
+                 ]},
+             ],
+             "iface": [box("queue", "Message queue", "Bookings in, confirmations out", "pipe", sw=["queue"])],
+         }},
+        {"id": "depot", "label": "Depot server room", "sub": "Workshop building", "icon": "site", "in": ["now", "move"],
+         "ground": [box("depot-gen", "Standby generator", "Tested monthly", "mon")],
+         "layers": {
+             "room": [box("depot-ups", "Uninterruptible power", "One unit", "mon", sw=["ups-fw"])],
+             "net": [box("depot-sw", "Depot switch", "Single", "net", sw=["switch-os"])],
+             "compute": [box("depot-host", "Depot host", "16 cores", sw=["firmware-x"])],
+             "app": [box("file-server", "Workshop file server", "Manuals and drawings", "storage", sw=["linux"],
+                         fate="Retired once the files move to the tenancy's file storage.", states=["now"])],
+         }},
+        {"id": "tenancy", "label": "Cloud tenancy", "sub": "One subscription, two networks", "icon": "cloud",
+         "layers": {
+             "net": [box("vnet", "Virtual network", "Two subnets", "net")],
+             "platform": [box("files", "File storage", "Replaces the workshop file server", "storage", states=["move", "after"]),
+                          box("logs", "Log store", "Thirty days", "db", sw=["logstore"])],
+             "app": [box("monitoring", "Monitoring", "Alerts to the on-call phone", "mon"),
+                     box("booking-logical", "Booking platform", "API, database and queue together", "app", logical=True,
+                         alt="booking-api"),
+                     box("reports", "Reports", "Weekly sailings report", "app", states=["after"], planned=True)],
+         },
+         "groupings": {"app": {
+             "purpose": {"label": "Purpose", "groups": [{"id": "watch", "label": "Watching", "members": ["monitoring", "reports"]},
+                                                        {"id": "sell", "label": "Selling", "members": ["booking-logical"]}]},
+             "team": {"label": "Team", "note": "Our reading of who uses each.",
+                      "groups": [{"id": "ops", "label": "Operations team", "members": ["monitoring"]},
+                                 {"id": "office", "label": "Office team", "members": ["reports", "booking-logical"]}]},
+         }}},
+        {"id": "ticketing", "label": "Ticketing service", "sub": "Online and at the terminal", "icon": "saas",
+         "layerLabels": {"app": "The service"},
+         "layers": {"app": [box("ticket-app", "Ticketing", "Customers book here", "saas", prov=["p-contract"])]}},
+        {"id": "maintlog", "label": "Maintenance log service", "sub": "Starts while we move", "icon": "saas",
+         "planned": True,
+         "layers": {"app": [box("maint-app", "Maintenance log", "Repairs to the vessels", "saas", ["move", "after"])]}},
+    ],
+    "software": {
+        "fw-os": {"name": "Firewall OS", "version": "9", "eos": "2030-12-31", "eol": "2031-03-31", "src": "Vendor notice"},
+        "switch-os": {"name": "Switch OS", "version": "16", "eol": "2031-01-31"},
+        "k8s": {"name": "Kubernetes", "version": "1.40", "eol": "2031-03-28", "url": "https://example.org/releases/k8s"},
+        "hv": {"name": "Hypervisor", "version": "8", "eos": "2032-04-30", "eol": "2033-04-30"},
+        "linux": {"name": "Debian", "version": "14", "eos": "2033-01-31", "url": "https://example.org/releases/debian"},
+        "queue": {"name": "Message broker", "version": "5", "eos": "2032-09-30"},
+        "postgres": {"name": "PostgreSQL", "version": "24", "eol": "2036-11-13", "url": "https://example.org/releases/postgresql"},
+        "java": {"name": "Java runtime", "version": "29", "eos": "2033-09-30", "ext": "2036-09-30", "extNote": "paid extension"},
+        "storage-os": {"name": "Storage OS", "version": "11", "eos": "2034-06-30"},
+        "logstore": {"name": "Log store", "version": "3", "eos": "2035-01-31"},
+        "agent": {"name": "Monitoring agent", "version": "7", "eos": "2034-02-28"},
+        "firmware-x": {"name": "Host firmware", "version": "2.4"},
+        "ups-fw": {"name": "UPS firmware", "version": "4"},
+        "access-fw": {"name": "Door controller firmware", "version": "3", "eol": "2031-05-31"},
+    },
+    "thresholds": {"red": "2031-06-30", "amber": "2033-06-30"},
+    "provenance": {
+        "p-scan": {"title": "Network scan", "ev": "measured", "when": "2030-02-10", "by": "Our scanner"},
+        "p-design": {"title": "Booking system design", "ev": "records", "when": "2029-11-01", "link": "https://example.org/designs/booking"},
+        "p-contract": {"title": "Ticketing contract", "ev": "records", "when": "2029-06-15"},
+        "p-guess": {"title": "Our reading of the workshop's file shares", "ev": "inferred", "when": "2030-01-20"},
+    },
+    "who_runs": {
+        "wharf": {"by": "us", "who": "Our infrastructure team"},
+        "depot": {"by": "us", "who": "Our infrastructure team"},
+        "fw-1": {"by": "supplier", "who": "Network support partner", "ev": "records"},
+        "tenancy": {"by": "shared", "who": "Our cloud team, with the provider"},
+        "ticketing": {"by": "supplier", "who": "Ticketing vendor"},
+        "maintlog": {"by": "supplier", "who": "Maintenance log vendor"},
+    },
+    "changes": [
+        {"when": "2030-03-02", "what": "Edge firewall rules reviewed and trimmed.", "ids": ["fw-1"]},
+        {"when": "2030-05-18", "what": "Host B2 powered off and kept as a spare.", "ids": ["host-b2"]},
+    ],
+    "flows": [
+        {"id": "booking", "kind": "Flow", "label": "A ticket is booked",
+         "summary": "From the ticketing service to the booking data, through the wharf room.",
+         "hops": [
+             {"node": "ticket-app", "label": "Customer books", "ev": "records", "prov": ["p-contract"]},
+             {"node": "fw-1", "label": "Through the edge firewall", "ev": "measured", "prov": ["p-scan"],
+              "detail": "Only the ticketing service's addresses are let in.",
+              "sub": [{"node": "core-sw", "label": "Core switch", "ev": "measured", "prov": ["p-scan"]},
+                      {"node": "queue", "label": "Onto the queue", "ev": "records", "prov": ["p-design"]}]},
+             {"node": "booking-api", "label": "Booking API checks seats", "ev": "records", "prov": ["p-design"]},
+             {"node": "vm-db", "label": "Recorded in the booking data", "ev": "inferred", "prov": ["p-guess"]},
+         ]},
+        {"id": "repair", "kind": "Flow", "label": "A repair is logged", "in": ["move", "after"],
+         "summary": "A repair noted on a vessel reaches the drawings it needs.",
+         "hops": [
+             {"node": "maint-app", "label": "Engineer logs the repair", "ev": "records"},
+             {"node": "files", "label": "Drawings fetched from file storage", "ev": "inferred", "prov": ["p-guess"]},
+         ]},
+    ],
+    "integrations": [
+        {"id": "fares", "label": "Fares to ticketing", "from": {"node": "timetable", "name": "Timetable app"},
+         "to": {"node": "ticket-app", "name": "Ticketing"}, "via": ["fw-1"], "data": "Sailings and fares", "how": "Web API",
+         "when": "Hourly", "ev": "records", "source": {"title": "Interface register", "date": "2029-12-01"}},
+        {"id": "alerts", "label": "Booking alerts to monitoring", "from": {"node": "booking-api", "name": "Booking API"},
+         "to": {"node": "monitoring", "name": "Monitoring"}, "data": "Errors and timings", "how": "Agent", "ev": "measured",
+         "source": {"title": "Interface register", "date": "2029-12-01"}},
+    ],
+    "sources": ["Network scan, February 2030", "Booking system design, November 2029", "Interface register, December 2029"],
+    "limits": ["The scan reached the wharf room only; the depot room is from records.",
+               "Support dates are as the vendors published them when read."],
+    "about": "An invented company's estate, to show the estate map. Every name, date and figure is made up.",
+}
+
+
+SOURCES = {"Network scan, Feb 2030": "p-scan"}
+
+
+def build() -> str:
+    return pagekit.estatemap_page(MODEL, src_prov=SOURCES, brand=BRAND, byline="Invented content",
+                                  meta=["Sample"], footer="Example Ferries · invented content for showing the estate map")
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("-o", "--out", type=Path, default=HERE / "estate.html")
+    args = ap.parse_args()
+    args.out.write_text(build(), encoding="utf-8")
+    probs = pagekit.check(args.out.read_text(encoding="utf-8"))
+    print(f"wrote {args.out}" + ("" if not probs else "; " + "; ".join(probs)))
+    return 1 if probs else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

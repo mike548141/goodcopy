@@ -59,7 +59,7 @@ or on paper, the page shows everything.
 the panel with its search and contents, parts, links that land, light and
 dark, markings and watermarks, print. The other features (`pagekit.FEATURES`:
 tabs, showing items by level, long tables, pinned headings, charts, cards for identifiers and terms,
-copying a table or diagram, copying a block, a link to any section, maps) go into a
+copying a table or diagram, copying a block, a link to any section, maps, estate maps) go into a
 page only when its markup uses them, found while the page is built
 (`features_needed(html)`); nobody keeps a list. A page names any its markup
 does not show (content its own script adds later) with `page(features=…)` or
@@ -274,6 +274,50 @@ to add a feature, are in `docs/optional-features.md`.
   map's accessible name says the distance is not to scale. With scripting
   off, on paper, or on a phone, where the map is too small to point at,
   every detail shows as a list under the map.
+- **An estate map.** `estatemap(model)` returns a `<figure class="pk-estate">`:
+  a layered diagram of what runs where. Places are columns under their
+  hosting geography, layers are rows drawn from the model's last layer down
+  to its first, and boxes nest inside boxes. The reader steps through points
+  in time (`states`, a box present per its `in`), with what arrives, changes,
+  leaves or has gone marked; a place with no box shown in any of its layers
+  at a point in time takes no column there, and appears at the first point in
+  time that shows something in it; geographies start open; folds and opens any row, box, environment
+  section or geography; regroups a layer (`groupings`); finds by label, sub-line
+  or fact; turns on who runs each box and every integration; and draws a flow
+  over the diagram, hop by hop, with its steps numbered, its line styled by
+  evidence (measured solid, from records dashed, inferred dotted) and any
+  hop's sub-steps opened in the flow's panel. While a flow is drawn the
+  places keep full strength and boxes off its path dim only a little, so
+  they stay readable. Selecting a box opens its detail beside the diagram:
+  where it sits, the states it is in, its role and fate, its facts, its
+  software with support dates and lifecycle risk, how we know (a three-bar
+  meter opening where the fact came from), who runs it, its changes and the
+  same thing drawn elsewhere (`alt`). The address keeps the point in time,
+  flow and open box (`#s=…&f=…&n=…`) for the first estate map on a page.
+  `estatemap_page(model)` makes a page of one map, opening it to fill the
+  window (a control returns it to the page); in a longer page it sits at
+  the content's width with the same control. With scripting off, on paper,
+  or on a phone, every box and flow shows as nested lists under the figure.
+
+  The model is plain dicts: `title`, `lede`, optional `asof` (no as-of line
+  without one), `states`, `envs`, `layers` (`within` folds one layer inside
+  another), `geos`, `hosts`, `places` (each with `layers`, `zones`,
+  `ground`, `groupings`, `layerLabels`), `software` (lifecycle dates,
+  read against `thresholds`; `red: "today"` is the reading day plus
+  `redWindowMonths`), `provenance`, `who_runs`, `changes`, `flows`,
+  `integrations`, `sources`, `limits`, `about`, and `text` for every word
+  the diagram shows (English defaults otherwise). A box is a dict with
+  `id`, `label`, `sub`, `icon`, `children`, `in`, `env`, `zone` or `below`,
+  `role`, `fate`, `chg`, `sw`, `facts`, `prov`, `src`, `perPlace`, `alt`,
+  `minor`, `logical`, `planned`, `off`.
+  `prepare_estate(model, src_prov=…)` gives the model as the page draws it
+  (copies of a `perPlace` box, nested layers, states inherited from the
+  parent, unique ids, integrations as flows, provenance from each box's
+  `src`, `who_runs` attached); `check_estate(model)` raises
+  `EstateModelError` naming every hop, provenance id or `who_runs` entry
+  that names what is not there, and returns the software cited with no
+  lifecycle entry. `examples/estate.py` builds an invented estate with
+  every part in use.
 - **Macrons**: UTF-8 declared first, text stored composed (NFC), `lang`
   attributes on the page and on the te reo name.
 - **Print**: everything open, every part, black on white, link addresses shown.

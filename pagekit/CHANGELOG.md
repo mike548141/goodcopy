@@ -102,3 +102,13 @@
   place with its detail on hover or select, labels spread so they never
   meet, and seas drawn narrower than scale where a frame spans two land
   masses. The `map` feature comes into a page only when it holds one.
+- Estate maps: `estatemap(model)` draws a layered, interactive diagram of
+  what runs where (places as columns, layers as rows, points in time to step
+  through, a place taking a column only when something in it is shown,
+  flows and integrations drawn over it, who runs what, find, and a
+  detail panel with lifecycle risk and where each fact came from);
+  `estatemap_page(model)` makes a page of one, filling the window.
+  `prepare_estate` and `check_estate` do the model work and refuse a model
+  that names what is not there. The `estate-map` feature comes into a page
+  only when it holds one; with scripting off, on paper or on a phone every
+  box shows as nested lists. `examples/estate.py` builds an invented estate.
