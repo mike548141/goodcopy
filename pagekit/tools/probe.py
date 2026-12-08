@@ -949,6 +949,12 @@ ESTATE = r"""async () => { const d = document, wait = ms => new Promise(r => set
   add('at each point in time the columns are the places with something in them', columns === M.states.length, colBad.join('; ') || columns + ' points in time');
   add('each cell and each opened box draws every box the model has there, and no other', boxesRead > 0 && !boxBad.length, boxBad.slice(0, 5).join('; ') || boxesRead + ' boxes, ' + opened + ' opened');
   add('each box is marked new, changed, leaving or gone as the model says', !markBad.length && (M.states.length < 2 || marked > 0), markBad.slice(0, 5).join('; ') || marked + ' marks');
+  { const split = [], lines = e => { const r = d.createRange(); r.selectNodeContents(e); return new Set([...r.getClientRects()].map(b => Math.round(b.top))).size; }; let counts = 0;
+    for (const s of M.states) { await at(s.id);
+      for (const how of ['foldall', 'openall']) { em(how).click(); await tick();
+        for (const e of [...grid.querySelectorAll('.pk-em-n, .pk-em-cnt, .pk-em-tag')].filter(e => seen(e) && /^\S+$/.test(e.textContent))) { counts += 1;
+          if (lines(e) > 1) split.push(s.id + ' ' + how + ': ' + e.textContent + ' in ' + e.parentElement.textContent.trim().slice(0, 40)); } } }
+    await at(M.states[0].id); add('a count or a tag is never broken over two lines, however narrow its column', !split.length, split.slice(0, 4).join('; ') || counts + ' read'); }
   em('foldall').click(); await setMode(firstMode); em('openall').click(); await tick();
   if (M.states.length > 1) {
     const s0 = M.states[0].id, s1 = M.states[1].id;
@@ -997,6 +1003,8 @@ ESTATE = r"""async () => { const d = document, wait = ms => new Promise(r => set
     const items = [...f.querySelectorAll('.pk-em-pbd > ol.pk-em-path > li')];
     if (items.length !== fl.hops.length || !items.every((li, i) => { const h = fl.hops[i], m = li.querySelector(':scope > .pk-em-conf');
         const said = (li.querySelector(':scope > .pk-em-say') || {}).textContent || '', T = M.text;
+        const inner = (h.sub || []).length, drill = li.querySelector('[data-drill]');
+        if (inner && (!drill || drill.textContent !== (inner === 1 ? T.openHopOne : T.openHop.replace('{n}', inner)))) return false;
         if (said.includes(T.notNow) !== away(steps[i]) || said.toLowerCase().includes(T.noOrder) !== !!h.loose) return false;
         return li.querySelector('.pk-em-num').textContent === steps[i].num && li.querySelector('[data-step]').textContent === (h.label || h.node)
           && m.classList.contains('pk-em-l' + (level[h.ev] || 0)) && (!h.detail || li.querySelector(':scope > .pk-em-d:not(.pk-em-say)').textContent === h.detail); })) stepBad.push(fl.id);

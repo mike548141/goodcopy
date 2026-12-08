@@ -2892,7 +2892,7 @@ function emSteps(E, f) {
 /* The control that opens and closes the steps inside a step. */
 function emDrill(X, f, s, where) {
   return emBtn("pk-em-drill", { "data-drill": emHopKey(f, s.i), "data-k": where + ":" + s.key, "aria-expanded": emTF(s.open),
-    text: s.open ? emWord(X, "closeHop") : emWord(X, "openHop").replace("{n}", s.hop.sub.length) });
+    text: s.open ? emWord(X, "closeHop") : emWord(X, s.hop.sub.length === 1 ? "openHopOne" : "openHop").replace("{n}", s.hop.sub.length) });
 }
 function emSpot(E, id) {
   var found = null;

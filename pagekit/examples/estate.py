@@ -189,7 +189,9 @@ MODEL: dict = {
          "layers": {
              "room": [box("depot-ups", "Uninterruptible power", "One unit", "mon", sw=["ups-fw"])],
              "net": [box("depot-sw", "Depot switch", "Single", "net", sw=["switch-os"])],
-             "compute": [box("depot-host", "Depot host", "16 cores", sw=["firmware-x"])],
+             "compute": [box("depot-host", "Depot host", "16 cores", sw=["firmware-x"]),
+                         # Enough for a count of two digits in a narrow heading.
+                         *(box(f"depot-tape-{i}", f"Tape drive {i}", "For the film archive", "storage", minor=True) for i in range(1, 14))],
              "platform": [{"id": "depot-prod", "kind": "env", "env": "prod", "label": "Production", "children": [
                  box("depot-vm", "Parts server", "Spare parts stock", "vm", sw=["linux"])]}],
              "app": [box("file-server", "Workshop file server", "Manuals and drawings", "storage", sw=["linux"],
@@ -306,7 +308,8 @@ MODEL: dict = {
          "summary": "A repair noted on a vessel reaches the drawings it needs.",
          "hops": [
              {"node": "maint-app", "label": "Engineer logs the repair", "ev": "records"},
-             {"node": "files", "label": "Drawings fetched from file storage", "ev": "inferred", "prov": ["p-guess"]},
+             {"node": "files", "label": "Drawings fetched from file storage", "ev": "inferred", "prov": ["p-guess"],
+              "sub": [{"node": "vnet", "label": "Over the virtual network", "ev": "inferred", "prov": ["p-guess"]}]},
          ]},
     ],
     "integrations": [*MANY,

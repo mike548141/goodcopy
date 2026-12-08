@@ -220,3 +220,6 @@
 - Estate maps: the script and the Python hold the address that links a map
   and its page of sequences to one rule (relative, or http or https; no `#`,
   no spaces and no control characters), and one test feeds both the same list.
+- Estate maps: a count beside a heading stays on one line in a narrow column;
+  letting long names break anywhere had let it break too. The control for a
+  step with one step inside says so (`text.openHopOne`).

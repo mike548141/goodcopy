@@ -102,7 +102,7 @@ DEFAULT_TEXT: dict[str, Any] = {
     "toPhysical": "Show where it runs", "toConfirm": "To confirm", "seen": "Seen",
     "inside": "Inside", "role": "What it does",
     "nothingHere": "Nothing here at this point.", "notKnown": "not known",
-    "openHop": "Show the {n} steps inside", "closeHop": "Hide the steps inside",
+    "openHop": "Show the {n} steps inside", "openHopOne": "Show the step inside", "closeHop": "Hide the steps inside",
     "backTo": "Back to", "close": "Close", "detailFor": "Detail for", "openBox": "Open", "foldBox": "Fold",
     "fillWindow": "Fill the window", "leaveWindow": "Back to the page",
     "hideControls": "Hide controls", "showControls": "Show controls",

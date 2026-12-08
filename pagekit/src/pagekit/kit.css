@@ -520,7 +520,7 @@ html.pk-em-fill, html.pk-em-fill body { overflow: hidden; }
 .pk-em-rl { display: flex; align-items: flex-start; justify-content: flex-end; max-width: 100%; }
 .pk-em-rl .pk-em-dot { margin-top: 4px; }
 .pk-em-rt { min-width: 0; text-align: right; overflow-wrap: anywhere; }
-.pk-em-n { font-weight: 600; font-size: 11.5px; }
+.pk-em-n { flex: none; font-weight: 600; font-size: 11.5px; white-space: nowrap; }   /* a name may break anywhere, its count never */
 /* red a disc, covered only by an extension a square, amber a ring: here, on a
    box's i and on the arrow on it, so none rests on colour alone */
 .pk-em-dot { display: inline-block; box-sizing: border-box; flex: 0 0 10px; width: 10px; height: 10px; border-radius: 50%; margin-left: 7px; }

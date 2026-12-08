@@ -61,6 +61,15 @@
   follow one rule, written the same way in both, and one test feeds both the
   same list.
 
+## A count broken over two lines
+
+- Letting long names break anywhere also let the count beside a heading
+  break: in a narrow column a count of two digits stood one above the other.
+  A count now keeps to one line. No example had such a count in a narrow
+  column, so the probe could not see it: one has now, and the probe reads
+  every count at each point in time, folded and open.
+- A step with one step inside no longer offers to show "the 1 steps inside".
+
 ## How it was checked
 
 - The test module, ruff and mypy, clean; the probe on the three estate
