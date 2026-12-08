@@ -2356,13 +2356,15 @@ function emSwBand(E, id) {
   var soonest = Math.min.apply(null, dates.map(emDayNum));
   return soonest <= E.cut.red ? "red" : soonest < E.cut.amber ? "amber" : "ok";
 }
-function emTally(E, n, deep) {
+/* Counted by band: a box's own software ("own"), what is inside it ("inside"),
+ * or both. */
+function emTally(E, n, part) {
   var t = { ok: 0, unknown: 0, amber: 0, red: 0, worst: 0 };
   function bump(band, k) { t[band] += k; var s = EM_SEV.indexOf(band); if (k && s > t.worst) t.worst = s; }
-  (n.sw || []).forEach(function (id) { bump(emSwBand(E, id), 1); });
-  if (deep) emKids(n).forEach(function (kid) {
+  if (part !== "inside") (n.sw || []).forEach(function (id) { bump(emSwBand(E, id), 1); });
+  if (part !== "own") emKids(n).forEach(function (kid) {
     if (!emLives(kid, E.v.at)) return;
-    var u = emTally(E, kid, true);
+    var u = emTally(E, kid);
     EM_SEV.slice(1).forEach(function (band) { bump(band, u[band]); });
   });
   t.band = EM_SEV[t.worst];
@@ -2438,10 +2440,24 @@ function emTagEls(E, n, delta) {
   if (env) out.push(emMk("span", "pk-em-tag pk-em-t-env", { "--c": env.colour, text: env.short || env.label }));
   return out;
 }
+/* A box's i takes the colour of the box's own software. Something red or amber
+ * inside it adds a small arrow pointing down on the i's edge, in the colour of
+ * the worst of it, so the two never read as one. */
+function emInMark(band) {
+  if (band !== "red" && band !== "amber") return null;
+  return emMk("span", "pk-em-in pk-em-" + band, { "aria-hidden": "true" },
+    [emMk("@svg", null, { viewBox: "0 0 10 10" }, [emMk("@path", null, { d: "M5 1.6V8M2.2 5.3L5 8.1L7.8 5.3" })])]);
+}
+function emMarkOf(E, n) {
+  var own = emTally(E, n, "own"), inside = emTally(E, n, "inside"), say = [];
+  if (own.worst || !inside.worst) say.push(emTallyWords(E, own));
+  if (inside.worst) say.push(emWord(E, "inside") + ": " + emTallyWords(E, inside));
+  return { cls: "pk-em-info" + (own.worst ? " pk-em-" + own.band : ""), any: own.worst || inside.worst,
+    words: say.join(". "), kids: ["i", emInMark(inside.band)] };
+}
 function emInfo(E, n) {
-  var t = emTally(E, n, true);
-  return emBtn("pk-em-info" + (t.band === "none" ? "" : " pk-em-" + t.band),
-    { "data-k": "i:" + n.id, title: emTallyWords(E, t), "aria-label": emWord(E, "detailFor") + " " + n.label, text: "i" });
+  var m = emMarkOf(E, n);
+  return emBtn(m.cls, { "data-k": "i:" + n.id, title: m.words, "aria-label": emWord(E, "detailFor") + " " + n.label }, m.kids);
 }
 function emBoxEl(E, n) {
   if (!emVisible(E, n)) return null;
@@ -2493,7 +2509,7 @@ function emCount(E, n) {
 }
 function emSectHead(E, n, open, words) {
   return emBtn("pk-em-sh", { "data-fold": n.id, "data-k": "f:" + n.id, "aria-expanded": emTF(open) },
-    [emChev(), words, emAlertDot(E, emTally(E, n, true).band), emMk("span", "pk-em-n", { text: emCount(E, n) || "" })]);
+    [emChev(), words, emAlertDot(E, emTally(E, n).band), emMk("span", "pk-em-n", { text: emCount(E, n) || "" })]);
 }
 function emEnvEl(E, x, p) {
   var kids = emKids(x).filter(function (k) { return emVisible(E, k); });
@@ -2606,7 +2622,7 @@ function emRowLabel(E, lay, cells) {
     if (!ln) return;
     if (emOpen(E, ln)) anyOpen = true;
     if (emLives(ln, E.v.at)) total += emCount(E, ln);
-    worst = Math.max(worst, emTally(E, ln, true).worst);
+    worst = Math.max(worst, emTally(E, ln).worst);
   });
   return emBtn("pk-em-rowlab" + (anyOpen ? "" : " pk-em-folded"),
     { "data-row": lay.id, "data-k": "r:" + lay.id, "aria-expanded": emTF(anyOpen), title: lay.desc || null },
@@ -3033,11 +3049,11 @@ function emSwCard(E, sid) {
   return emMk("div", "pk-em-risk pk-em-" + band, null, swBits);
 }
 function emInsideRow(E, k) {
-  var t = emTally(E, k, true), words = emTallyWords(E, t), first = [k.kind === "layer" ? emLayerWords(E, k) : emGoBtn(E, k.id)];
+  var m = emMarkOf(E, k), first = [k.kind === "layer" ? emLayerWords(E, k) : emGoBtn(E, k.id)];
   if (k.off) first.push(" ", emMk("span", "pk-em-tag pk-em-t-off", { text: emWord(E, "tagOff") }));
   var sub = emSub(E, k);
   if (sub) first.push(emMk("br"), emMk("span", "pk-em-src", { text: sub }));
-  var mark = t.band === "none" ? null : emMk("span", "pk-em-info pk-em-sm pk-em-" + t.band, { title: words, "aria-label": words, role: "img", text: "i" });
+  var mark = m.any ? emMk("span", m.cls + " pk-em-sm", { title: m.words, "aria-label": m.words, role: "img" }, m.kids) : null;
   return emMk("tr", null, null, [emMk("td", null, null, first), emMk("td", "pk-em-mk", null, [mark])]);
 }
 /* A box drawn twice, once where it runs and once where it is used
@@ -3225,7 +3241,8 @@ function emRail(E) {
   out.push(emMk("div", "pk-em-row", null, [emBtn("pk-em-tool", { "data-em": "openall", text: railSay("openAll") }), emBtn("pk-em-tool", { "data-em": "foldall", text: railSay("foldAll") })]));
   heading("endOfSupport");
   legend([[railBand("red"), TH.redText || ""], [railBand("amber"), TH.amberText || ""], [railBand("ok"), TH.okText || ""],
-    [railBand("unknown"), TH.unknownText || ""], [TH.groupText || ""]]);
+    [railBand("unknown"), TH.unknownText || ""],
+    [emMk("span", "pk-em-info", { "aria-hidden": "true" }, ["i", emInMark("red")]), TH.insideText || ""], [TH.groupText || ""]]);
   heading("aboutTitle");
   railTool("about", railSay("about"));
   return out;

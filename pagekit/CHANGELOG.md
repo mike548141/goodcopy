@@ -137,3 +137,9 @@
   above them (`text.cannotOpen`). `estate_data(html, kind)` reads the model
   back. On the example scaled up by two thousand machines the model came out
   88 per cent smaller and the page 30 per cent smaller.
+- Estate maps tell a box's own support dates from those of what is inside it.
+  A box's i takes the colour of the box's own software only; where something
+  inside is red or amber, a small arrow pointing down sits on the i, in the
+  colour of the worst of it. The mark's tooltip counts the two apart, the
+  "Inside" table shows the same marks, and the key explains the arrow
+  (`thresholds.insideText`). Before, the i took the worst of both.

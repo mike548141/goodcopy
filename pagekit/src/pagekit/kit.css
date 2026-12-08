@@ -559,12 +559,21 @@ html.pk-em-fill, html.pk-em-fill body { overflow: hidden; }
 .pk-em-node.pk-em-minor > .pk-em-nh .pk-em-t { font-weight: 600; color: var(--em-muted); }
 .pk-em-node.pk-em-logical { border: 1.5px dashed var(--em-brand); background: transparent; }
 .pk-em-node.pk-em-logical > .pk-em-nh .pk-em-t { color: var(--em-brand-text); }
-.pk-em-info { flex: 0 0 22px; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: 1.5px solid var(--em-unk);
+.pk-em-info { position: relative; flex: 0 0 22px; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: 1.5px solid var(--em-unk);
   border-radius: 50%; background: var(--em-bg); color: var(--em-unk); cursor: pointer; font: italic 800 12px/1 Georgia, serif; }
 .pk-em-info.pk-em-red { background: var(--em-red); border-color: var(--em-red); color: var(--em-bg); }
 .pk-em-info.pk-em-amber { background: var(--em-amber); border-color: var(--em-amber); color: var(--em-bg); }
 .pk-em-info.pk-em-unknown { border-style: dashed; }
 .pk-em-info.pk-em-sm { width: 16px; height: 16px; flex-basis: 16px; font-size: 10px; }
+/* something inside: an arrow down on the i's lower edge, ringed in the page's
+   colour so it stands off an i of the same colour; it takes no room of its own */
+.pk-em-in { position: absolute; right: -4px; bottom: -6px; width: 14px; height: 14px; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--em-bg); color: var(--em-bg); }
+.pk-em-in.pk-em-red { background: var(--em-red); }
+.pk-em-in.pk-em-amber { background: var(--em-amber); }
+.pk-em-in svg { display: block; width: 10px; height: 10px; margin: 2px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.pk-em-sm .pk-em-in { right: -8px; bottom: -6px; width: 12px; height: 12px; }
+.pk-em-sm .pk-em-in svg { width: 8px; height: 8px; }
+.pk-em-legend .pk-em-info { margin-right: 3px; }
 .pk-em-tag { display: inline-block; margin: 2px 4px 0 0; padding: 0 5px; border-radius: 4px; font-size: 10.5px; font-weight: 700; vertical-align: 1px; }
 .pk-em-t-off { background: var(--em-surface-2); color: var(--em-muted); }
 .pk-em-t-new { background: var(--em-new-bg); color: var(--em-new); }

@@ -100,14 +100,16 @@ DEFAULT_TEXT: dict[str, Any] = {
     "cannotOpen": "This browser cannot open the interactive diagram. Everything it shows is in the lists below.",
 }
 
-#: How a support date colours a box's information mark. ``red`` is a date or
+#: How a support date colours a box's information mark (the box's own
+#: software) and the arrow on it (what is inside the box). ``red`` is a date or
 #: ``"today"`` (the reading day plus ``redWindowMonths``); a date before
 #: ``amber`` (by default two years past the red date) is amber.
 DEFAULT_THRESHOLDS: dict[str, Any] = {
     "red": "today", "redWindowMonths": 12,
     "redText": "past or near the end of support", "amberText": "support ends within the planning window",
     "okText": "supported", "unknownText": "support dates not known", "noneText": "no software recorded",
-    "groupText": "A box's mark shows the worst of what is inside it.",
+    "insideText": "something inside is red or amber: the arrow takes the colour of the worst of it",
+    "groupText": "A dot beside a heading says something under it is red or amber.",
     "sectText": {"red": "Something here is past or near the end of support",
                  "amber": "Something here reaches the end of support within the planning window"},
 }

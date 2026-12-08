@@ -350,7 +350,9 @@ to add a feature, are in `docs/optional-features.md`.
   another), `geos`, `hosts`, `places` (each with `layers`, `zones`,
   `ground`, `groupings`, `layerLabels`), `software` (lifecycle dates,
   read against `thresholds`; `red: "today"` is the reading day plus
-  `redWindowMonths`), `provenance`, `who_runs`, `changes`, `flows`,
+  `redWindowMonths`; a box's i takes the colour of its own software, and a
+  small arrow on it the colour of the worst of what is inside, where that is
+  red or amber), `provenance`, `who_runs`, `changes`, `flows`,
   `integrations`, `sources`, `limits`, `about`, and `text` for every word
   the diagram shows (English defaults otherwise). A box is a dict with
   `id`, `label`, `sub`, `icon`, `children`, `in`, `env`, `zone` or `below`,

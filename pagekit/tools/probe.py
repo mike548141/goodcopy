@@ -977,6 +977,20 @@ ESTATE = r"""async () => { const d = document, wait = ms => new Promise(r => set
     f.querySelector('[data-em-state="' + M.states[0].id + '"]').click(); await wait(120);
     sel.value = opts[0]; sel.dispatchEvent(new Event('change', {bubbles: true})); await wait(150); }
   em('openall').click(); await wait(150);
+  { // the i is the box's own software, the arrow on it what is inside: each read from the model apart
+    const TH = M.thresholds || {}, day = s => Date.parse(s + 'T00:00:00Z');
+    if (/^\d{4}-\d\d-\d\d$/.test(TH.red || '') && TH.amber) {
+      const sev = ['none', 'ok', 'unknown', 'amber', 'red'], worst = l => l.reduce((a, b) => sev.indexOf(b) > sev.indexOf(a) ? b : a, 'none');
+      const band = id => { const s = M.software[id], d = s ? (s.ext ? [s.ext] : [s.eos, s.eol].filter(Boolean)).map(day) : [];
+        return !d.length ? 'unknown' : Math.min(...d) <= day(TH.red) ? 'red' : Math.min(...d) < day(TH.amber) ? 'amber' : 'ok'; };
+      const own = n => worst((n.sw || []).map(band)), within = n => worst((n.children || []).filter(k => !k.in || k.in.includes(M.states[0].id)).map(k => worst([own(k), within(k)])));
+      const has = (e, list) => list.find(b => e && e.classList.contains('pk-em-' + b)) || 'none', wrong = [], kinds = new Set(); let read = 0;
+      grid.querySelectorAll('.pk-em-node').forEach(b => { const n = byId[b.getAttribute('data-id')]; if (!n) return;
+        const i = b.querySelector(':scope > .pk-em-nh > .pk-em-info'), arrow = i.querySelector('.pk-em-in'), w = within(n);
+        const want = own(n) + '/' + (w === 'red' || w === 'amber' ? w : 'none'), got = has(i, sev.slice(1)) + '/' + has(arrow, ['red', 'amber']);
+        read += 1; kinds.add(want); if (got !== want || (arrow && !seen(arrow))) wrong.push(n.id + ': ' + got + ', not ' + want); });
+      add("a box's i is its own software's colour and the arrow on it that of what is inside", read > 0 && !wrong.length,
+          wrong.slice(0, 5).join('; ') || read + ' read: ' + [...kinds].sort().join(', ')); } }
   const info = [...grid.querySelectorAll('.pk-em-node > .pk-em-nh > .pk-em-info')].find(b => {
     const id = b.closest('[data-id]').getAttribute('data-id'); const walk = ns => ns.some(x => (x.id === id && (x.prov || []).length) || walk(x.children || [])); return walk(M.places); });
   if (info) { const id = info.closest('[data-id]').getAttribute('data-id'); info.click(); await wait(250);

@@ -1095,6 +1095,32 @@ def test_the_script_opens_the_model_as_python_wrote_it():
     assert gone.returncode == 3 and "DecompressionStream" in gone.stderr, "no DecompressionStream: refused, so the figure keeps its lists"
 
 
+def test_a_boxs_own_support_is_counted_apart_from_what_is_inside_it():
+    """kit.js's own emTally, run in node: the i takes "own", the arrow on it
+    "inside" (only what is there at the point in time shown), headings both."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("no node here; the probe reads the marks in real engines")
+    js = (ROOT / "src/pagekit/kit.js").read_text(encoding="utf-8")
+    need = [re.search(rf"^{head}(?:[^\n]*[;}}]\n|.*?^\}}\n)", js, re.S | re.M) for head in
+            (r"var EM_SEV = ", r"function emKids\(", r"function emLives\(", r"function emDayNum\(",
+             r"function emSwBand\(", r"function emTally\(")]
+    assert all(need)
+    code = "".join(m.group(0) for m in need if m) + """
+      var E = { v: { at: "now" }, cut: { red: emDayNum("2031-06-30"), amber: emDayNum("2033-06-30") },
+        D: { software: { old: { eol: "2031-01-31" }, soon: { eos: "2032-09-30" }, fine: { eol: "2036-11-13" } } } };
+      var box = { id: "a", sw: ["soon"], children: [{ id: "b", sw: ["fine"], children: [{ id: "c", sw: ["old"] }] },
+        { id: "d", "in": ["later"], sw: ["old"] }] };
+      var plain = { id: "p", children: [{ id: "q", sw: ["soon"] }, { id: "r", "in": ["later"], sw: ["old"] }] };
+      process.stdout.write(JSON.stringify([box, plain].map(function (n) {
+        return ["own", "inside", undefined].map(function (part) { var t = emTally(E, n, part); return [t.band, t.red, t.amber, t.ok]; }); })));"""
+    out = subprocess.run([node, "-e", code], capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+    assert json.loads(out.stdout) == [
+        [["amber", 0, 1, 0], ["red", 1, 0, 1], ["red", 1, 1, 1]],
+        [["none", 0, 0, 0], ["amber", 0, 1, 0], ["amber", 0, 1, 0]]]
+
+
 def test_an_estate_map_fills_its_words_from_defaults_and_takes_the_models():
     from pagekit.estatemap import DEFAULT_TEXT
     pm = kit.prepare_estate(_estate())
