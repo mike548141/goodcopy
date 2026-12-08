@@ -287,22 +287,27 @@ to add a feature, are in `docs/optional-features.md`.
   section or geography; regroups a layer (`groupings`: each group's line
   names its members there at the point in time shown, in the group's order,
   and a grouping with `minorLast: true` lists its `minor` members after the
-  rest); finds by label, sub-line
-  or fact; turns on who runs each box and every integration; and draws a flow
-  over the diagram, hop by hop, with its steps numbered, its line styled by
-  evidence (measured solid, from records dashed, inferred dotted) and any
-  hop's sub-steps opened in the flow's panel. While a flow is drawn the
-  places keep full strength and boxes off its path dim only a little, so
-  they stay readable. Selecting a box opens its detail beside the diagram:
+  rest); finds by name, description, software or detail, and is told how many
+  were found or at which other points in time there is one; turns on who runs
+  each box and every integration (one line for each pair of ends, styled as
+  the least sure of those on it); and draws a flow over the diagram, hop by
+  hop, with its steps numbered, its line styled by evidence (measured solid,
+  from records dashed, inferred dotted, not known dash and dot) and any
+  hop's sub-steps opened in the flow's panel. A path through something that
+  is not there at the point in time shown has a dotted grey line across the
+  gap. While a flow is drawn the places keep full strength and the boxes off
+  its path lose their background, not the strength of their words. Selecting a box opens its detail beside the diagram:
   where it sits, the states it is in, its role and fate, its facts, its
-  software with support dates and lifecycle risk, how we know (a three-bar
+  software with its support dates and what they mean, how we know (a three-bar
   meter opening where the fact came from), who runs it, its changes and the
   same thing drawn elsewhere (`alt`). The address keeps the point in time,
   flow and open box (`#s=…&f=…&n=…`) for the first estate map on a page.
   `estatemap_page(model)` makes a page of one map, opening it to fill the
   window (a control returns it to the page); in a longer page it sits at
   the content's width with the same control. With scripting off, on paper,
-  or on a phone, every box and flow shows as nested lists under the figure.
+  or on a phone, every box and flow shows as nested lists under the figure,
+  after what the map says of itself, its limits and its sources; past eighty
+  boxes the lists fold to the places, their layers and the flows.
   A box in those lists gives its points in time only where they differ from
   those of the box it sits in, and a note under the lists' heading says so
   (`text.listInStates`; empty for none), which keeps a large estate's page
@@ -318,8 +323,10 @@ to add a feature, are in `docs/optional-features.md`.
   works opened from a file and in a sandboxed viewer's frame. Opening takes
   a moment: until it is done the lists stay hidden on a wide screen, and the
   address (`#s=…&f=…&n=…`) is read once the model has opened. A browser that
-  cannot open the model keeps the lists, which hold every fact, and says so
-  above them (`text.cannotOpen`; empty for none). `estate_data(html)` (or
+  cannot open the model keeps the lists, and says so above them
+  (`text.cannotOpen`; empty for none). The lists hold every box, its points
+  in time, software, support dates and open questions, and every flow's
+  steps; a box's facts, role, changes and sources are only in the diagram. `estate_data(html)` (or
   `estate_data(html, "sequence")`) gives back the model a built page
   carries, as the browser reads it, for tests and tools.
 
@@ -334,7 +341,11 @@ to add a feature, are in `docs/optional-features.md`.
   does not, is drawn as such, and a step with steps inside opens into them.
   The column heads stay in view as the steps scroll. It needs nothing more
   in the model, and carries only the boxes, sources and changes the steps
-  name. The address keeps the point in time and flow (`#s=…&f=…`) and the
+  name. An arrow runs from the box of the step before, so a step's label says
+  what happens on reaching its box. A flow that goes both ways has an
+  arrowhead at each end; one whose direction is not recorded has none; what
+  it passes through in no recorded order is a ring on its column, unnumbered.
+  The address keeps the point in time and flow (`#s=…&f=…`) and the
   page opens at what it names. The two pages link both ways when each is
   told where the other is: with `map_href`, each column and step links to
   its box on the map, which opens with the flow drawn, its path opened and
@@ -342,54 +353,136 @@ to add a feature, are in `docs/optional-features.md`.
   when both exist); with `estatemap(…, sequence_href=…)` or
   `estatemap_page(…, sequence_href=…)`, the map's flow list and a flow's
   panel link to that flow's sequence. Either address is relative, or http
-  or https, with no `#`; without one, no link is drawn. With scripting off
+  or https, with no `#` and no spaces (write `%20`); without one, no link is
+  drawn. With scripting off
   every flow's steps show as lists (linked to the map); on a phone and on
   paper, the chosen flow shows as its steps listed. `estatemap_sequence()`
   gives the figure alone for a page's content.
 
-  The model is plain dicts: `title`, `lede`, optional `asof` (no as-of line
-  without one), `states`, `envs`, `layers` (`within` folds one layer inside
-  another), `geos`, `hosts`, `places` (each with `layers`, `zones`,
-  `ground`, `groupings`, `layerLabels`), `software` (lifecycle dates,
-  read against `thresholds`; `red: "today"` is the reading day plus
-  `redWindowMonths`; a box's i takes the colour of its own software, and a
-  small arrow on it the colour of the worst of what is inside, where that is
-  red or amber), `provenance`, `who_runs`, `changes`, `flows`,
-  `integrations`, `sources`, `limits`, `about`, and `text` for every word
-  the diagram shows (English defaults otherwise). A box is a dict with
-  `id`, `label`, `sub`, `icon`, `children`, `in`, `env`, `zone` or `below`,
-  `role`, `fate`, `chg`, `sw`, `facts`, `prov`, `src`, `perPlace`, `alt`,
-  `view` (`physical` or `logical`, so the `alt` link says "show it where it
-  is used" one way and "show where it runs" the other), `open_q` (questions
-  still to confirm, listed in its detail and in the lists), `minor`,
-  `logical`, `planned`, `off`. A place may carry `short`, the line its card
-  shows (an empty `short` shows none; without one the card shows `sub`), and
-  `band: "top"`, which draws it as a band across the top of the grid, a row
-  per layer it fills, rather than as a column. A flow's hop may carry `seen`,
-  how that step was observed, shown with its evidence meter. A provenance
-  entry may carry `where` (shown when it has no link) and `history`
-  (a list of `{"when", "what"}`).
+  The model is plain dicts, set out under *The estate map's model* below.
   Columns take their share of the window, never the width of their longest
-  line, so a model with many places keeps a dozen in view.
-  `prepare_estate(model, src_prov=…)` gives the model as the page draws it
-  (copies of a `perPlace` box, nested layers, states inherited from the
-  parent, unique ids, integrations as flows, provenance from each box's
-  `src`, `who_runs` attached); a `perPlace` box inside an environment section
-  is copied into the same environment's section in each place named (made
-  there if the place has none). An integration whose end has no box is left
-  out, listed in the prepared model's `skipped` and reported on stderr when
-  the page is built; a via that is one of its ends is dropped; each via can
-  be labelled (`text.integThrough`, "Through: …"), and the last hop carries
-  the `to` end's `detail`, or else the integration's `data`, `how` and
-  `when`. `check_estate(model)` raises `EstateModelError` naming every hop,
-  provenance id or `who_runs` entry that names what is not there, and
-  returns the software cited with no lifecycle entry. `examples/estate.py`
-  builds an invented estate with every part in use, large on purpose (a
-  dozen columns, boxes nested four deep, about sixty flows), and its page of
-  sequences beside it, each linked to the other.
+  line: how many are in view at once depends on the window, and the rest
+  scroll sideways under the pinned row names. `examples/estate.py` builds an
+  invented estate with every part in use, large on purpose (a dozen columns,
+  boxes nested four deep, about sixty flows), and its page of sequences
+  beside it, each linked to the other.
 - **Macrons**: UTF-8 declared first, text stored composed (NFC), `lang`
   attributes on the page and on the te reo name.
 - **Print**: everything open, every part, black on white, link addresses shown.
+
+## The estate map's model
+
+Plain dicts and lists, read by `estatemap`, `estatemap_sequence` and the two
+functions that make a page of each. The caller's model is never changed. Only
+`states` and an `id` on each thing are needed; everything else is optional.
+A key starting with an underscore is yours and is never read or reported.
+
+| On the model | What it holds |
+|---|---|
+| `title`, `lede`, `asof`, `about`, `sources`, `limits` | Words about the map: the last two are lists. There is no as-of line without `asof` |
+| `states` | The points in time, in order: `id`, `label`, `short`, `when`, `summary` |
+| `envs` | Environments: `id`, `label`, `short`, `c` (the name of one of the page's colour tokens) |
+| `layers` | The rows, bottom first: `id`, `label`, `desc`, `within` (the layer it folds inside, to any depth) |
+| `geos`, `hosts` | Bands over the columns: `id`, `label`, `places` (ids), and `sub` on a host. A place in two is drawn in the first |
+| `places` | The columns, below |
+| `software`, `thresholds` | Support dates, below |
+| `provenance` | By id: `title`, `ev`, `when`, `by`, `link`, `where` (shown when there is no link), `history` (a list of `{"when", "what"}`) |
+| `who_runs` | By box id: `by` (`us`, `supplier` or `shared`), `who`, `ev`. It holds for everything inside that box which has no entry of its own |
+| `changes` | A list of `when`, `what`, `ids` (the boxes it touched) |
+| `flows`, `integrations` | Below |
+| `text` | Any word the diagram shows, over the English of `DEFAULT_TEXT` |
+
+| On a box | What it does |
+|---|---|
+| `id`, `label`, `sub`, `icon`, `children` | Two boxes of one id are both drawn: the second becomes `x~2`, and whatever names `x` reaches the first |
+| `in` | The points in time it exists at, within those of what it sits in; all of them without it |
+| `kind: "env"` with `env` | Makes it an environment section, in a layer or in another box. `env` is read on a section only |
+| `envTag` | An environment's short name as a tag on an ordinary box |
+| `zone`, `below` | Which of its place's `zones` it sits under, or under all of them. Read directly in a layer, or in a section there |
+| `role`, `fate`, `facts`, `chg` | What it does; what happens to it; a list of `[name, value]`; what changes, by point in time |
+| `about`, `url`, `urlText`, `kindLabel` | A product's description and page; the small line over its name in its detail |
+| `sw` | Ids in `software` |
+| `prov`, `src`, `ev` | Ids in `provenance`; names of sources, which `src_prov` turns into such ids; the strength of evidence for the box |
+| `open_q` | Questions still to confirm, in its detail and in the lists |
+| `alt`, `view` | The same thing drawn elsewhere, by id; `physical` or `logical` words the link each way |
+| `minor`, `logical`, `planned`, `off` | How it is drawn: quieter, as a container only, dashed, as switched off |
+| `perPlace` | `{place id: changes}`: one copy in the same layer of each place named, its id `place/id`. Read only directly in a layer, or directly in a section there, whose environment's section is found or made in the other place |
+
+A place takes a box's keys except `children`, `zone`, `below`, `perPlace`,
+`minor` and `logical`, and has `layers` (`{layer id: [boxes]}`), `zones`
+(`id`, `label`), `short` (its card's line, instead of `sub`; empty for none),
+`layerLabels` (`{layer id: words}`), `groupings` (`{layer id: {name: {"label",
+"note", "minorLast", "groups": [{"id", "label", "members"}]}}}`), `ground`
+(boxes drawn on its card, for what serves the whole place) and `band: "top"`,
+which draws it as a band across the top, a row per layer it fills. A band has
+no card, so it can have no `ground`.
+
+**Support dates.** A `software` entry has `name`, `version`, `about`, `note`,
+`url`, `src`, `conf` and these dates (`YYYY-MM-DD`; a missing month or day is
+the first):
+
+| Date | Meaning |
+|---|---|
+| `eos` | The last day of full support, where security fixes go on after it |
+| `eol` | The last day security fixes reach everyone without buying more: the end of ordinary support |
+| `ext`, `extNote` | The last day of an extension you hold, and a word on it |
+| `extOffer`, `extOfferNote` | The last day of an extension the vendor sells and nobody is said to hold |
+
+The mark is worked out from `eol`, or from `eos` where there is no `eol`,
+never from the sooner of the two, against `thresholds`: `red` (a date, or
+`"today"` for the reading day plus `redWindowMonths`) and `amber` (two years
+past the red date by default).
+
+| Mark on the i | When |
+|---|---|
+| Filled disc, red | Ordinary support ends on or before the red date |
+| Square, red outline | The same, but an extension held (`ext`) runs past the red date |
+| Thick ring, amber | Ordinary support ends before the amber date |
+| Thin ring | Supported past the amber date |
+| Dashed ring | No date, or words where a date should be |
+
+`extOffer` never changes a mark; the detail and the lists name it. A box's i
+is marked for the box's own software, and an arrow on it for the worst of the
+first three marks inside. `support_band(entry, thresholds)` gives the same
+answer in Python (`red`, `ext`, `amber`, `ok`, `unknown`), for a table beside
+the map.
+
+**Flows.** A flow has `id`, `kind`, `label`, `summary`, `in`, `planned` and
+`hops`; a hop has `node` (a box id), `label`, `detail`, `seen` (how the step
+was observed), `ev`, `prov` and `sub` (hops inside it). An integration has
+`id`, `label`, `data`, `how`, `when`, `note`, `ev`, `source` (`title`, `date`,
+`link`), `in_states`, `planned`, `from` and `to` (each `node`, `name`, `ev`;
+`detail` on `to`) and `via`, a list of box ids or of `{"node", "name", "ev"}`.
+It is drawn as a flow from its `from` end through each `via` to its `to` end;
+a via that is one of its ends is dropped.
+
+| On a flow or an integration | Values |
+|---|---|
+| `direction` | `one` (without it), `both`, or `unknown` |
+| `order` | `given` (without it), or `unknown`: what lies between the ends is passed through at no known step |
+| `ev` | `measured`, `records`, `inferred` or `unknown`. A step with none takes its integration's, else the best of the `prov` it cites, else `unknown` |
+
+An integration with an end that names no box cannot be drawn. Both pages list
+it under "Integrations not drawn" with the names of its ends, and so does the
+prepared model (`skipped`).
+
+**Checking a model.** Building a page refuses a model that would draw with
+something missing, and names on stderr what would draw with less than was
+written. `check_estate(model, src_prov=…)` raises the first as
+`EstateModelError`, a line for each, and returns the software cited with no
+entry. `estate_report` gives both as lists (`errors`, `warnings`, `software`):
+
+| Refused | Reported |
+|---|---|
+| A point in time, in an `in`, that the model does not have | A key the map does not read |
+| Boxes under a layer the model does not have; a layer within none, or within itself | Two boxes of one id |
+| `perPlace` naming no place, or where it is not read | A box or flow that exists at no point in time |
+| `ground` in a band, or in a place with no box in a layer | A path through a box that is not there at that point |
+| Two states, layers, flows or integrations of one id | A support date that is not a date |
+| A hop, via or `who_runs` entry naming no box; `prov` with no entry | An `alt`, `zone`, `envTag`, grouping, change, geography or host naming what is not there |
+| A threshold that is not a date; a number that is not one | A word for `ev`, `by`, `direction` or `order` that is not in these tables |
+
+`prepare_estate(model, src_prov=…)` gives the model as the page draws it.
 
 ## Where it has to work (measured November 2026)
 

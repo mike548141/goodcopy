@@ -166,6 +166,9 @@ var OUTSIDE = ".pk-panel, .pk-float, .pk-partnav, .pk-tablist, .pk-pane, .pk-cop
 /* A page can keep a region out of the panel's contents (data-pk-nav="off": a
  * tree of folds is not sub-sections) and out of the panel's search
  * (data-pk-find="off": text the page keeps hidden for its own script). */
+/* Folds that are not the page's own: the panel's, and those in an estate
+ * map's lists, which can run to thousands of lines. */
+var FOLD_OFF = ".pk-panel, .pk-estate";
 var NAV_OFF = '[data-pk-nav="off"]', FIND_OFF = '[data-pk-find="off"]';
 
 /* The entries, read from what the page already says about itself: its parts;
@@ -282,12 +285,12 @@ function buildPanel() {
   top.appendChild(box);
   var tools = el("div", "pk-tools");
   var folds = doc.querySelectorAll("details");
-  if ([].some.call(folds, function (d) { return !d.closest(".pk-panel"); })) {
+  if ([].some.call(folds, function (d) { return !d.closest(FOLD_OFF); })) {
     foldBtn = el("button", "pk-tool pk-foldall");
     foldBtn.type = "button";
     foldBtn.addEventListener("click", function () {
       var open = !allFoldsOpen();
-      each(doc.querySelectorAll("details"), function (d) { if (!d.closest(".pk-panel")) d.open = open; });
+      each(doc.querySelectorAll("details"), function (d) { if (!d.closest(FOLD_OFF)) d.open = open; });
       foldLabel();
     });
     tools.appendChild(foldBtn);
@@ -420,7 +423,7 @@ function drawer(on) {
 }
 
 function allFoldsOpen() {
-  return ![].some.call(doc.querySelectorAll("details"), function (d) { return !d.open && !d.closest(".pk-panel"); });
+  return ![].some.call(doc.querySelectorAll("details"), function (d) { return !d.open && !d.closest(FOLD_OFF); });
 }
 /* One control that says what it will do next, rather than two buttons of
  * which one always does nothing. */
@@ -2179,7 +2182,16 @@ on("unprint", function () {
 var estates = [];
 var EM_SVG = "http://www.w3.org/2000/svg";
 var EM_EVIDENCE = { unknown: 0, inferred: 1, records: 2, measured: 3 };
-var EM_SEV = ["none", "ok", "unknown", "amber", "red"];
+var EM_SEV = ["none", "ok", "unknown", "amber", "ext", "red"];
+/* Every table keyed by something the model or the address says has no
+ * prototype, so a name such as "constructor" is only ever a key; emOf reads
+ * a table that came as plain JSON, its own keys only. */
+function emDict(from) {
+  var d = Object.create(null);
+  if (from) Object.keys(from).forEach(function (k) { d[k] = from[k]; });
+  return d;
+}
+function emOf(table, key) { return table && Object.prototype.hasOwnProperty.call(table, key) ? table[key] : undefined; }
 
 /* Icons drawn on one square viewBox, stroked in the text's colour. */
 var EM_ICONS = {
@@ -2235,8 +2247,8 @@ function emChev() { return emMk("span", "pk-em-chev", { "aria-hidden": "true" })
 function emIcon(name) {
   var s = emMk("@svg", null, { viewBox: "0 0 24 24", "aria-hidden": "true", focusable: "false" });
   // An icon the kit has no drawing for falls back to a group's, and says so.
-  s.setAttribute("data-icon", EM_ICONS[name] ? name : "group");
-  s.innerHTML = EM_ICONS[name] || EM_ICONS.group;
+  s.setAttribute("data-icon", emOf(EM_ICONS, name) ? name : "group");
+  s.innerHTML = emOf(EM_ICONS, name) || EM_ICONS.group;
   return s;
 }
 function emWord(E, k) { return E.T[k] || ""; }
@@ -2263,15 +2275,16 @@ function emIndex(E) {
 }
 function emModel(fig, D) {
   ["states", "layers", "envs", "flows", "places", "geos", "hosts"].forEach(function (k) { D[k] = D[k] || []; });
-  D.software = D.software || {};
+  D.software = emDict(D.software);
   var E = { fig: fig, D: D, T: D.text || {}, TH: D.thresholds || {}, first: !estates.length,
     ident: fig.id || "pk-estate-" + (estates.length + 1), order: D.states.map(function (s) { return s.id; }),
-    byId: {}, parent: {}, layers: {}, envs: {}, flows: {}, places: {}, alt: {}, prov: D.provenance || {},
-    log: D.changes || [], meters: [], popFrom: null, regroup: [], modes: [], modeName: {}, seqHref: esLinkBase(fig, "data-em-seq") };
+    byId: emDict(), parent: emDict(), layers: emDict(), envs: emDict(), flows: emDict(), places: emDict(), alt: emDict(), prov: emDict(D.provenance),
+    log: D.changes || [], meters: [], popFrom: null, regroup: [], modes: [], modeName: emDict(), arriving: true, seqHref: esLinkBase(fig, "data-em-seq") };
   E.cut = emCutoffs(E.TH);
   D.layers.forEach(function (l) { E.layers[l.id] = l; });
   D.envs.forEach(function (x, i) {
     E.envs[x.id] = x;
+    /* The same rule as _TOKEN in estatemap.py: the name of a token, never a value. */
     x.colour = /^[a-z][a-z0-9-]*$/.test(x.c || "") ? "var(--" + x.c + ")" : "var(--em-c" + (1 + i % 6) + ")";
   });
   D.flows.forEach(function (f) { E.flows[f.id] = f; });
@@ -2283,7 +2296,7 @@ function emModel(fig, D) {
   }
   emGroupSetup(E);
   E.v = { at: E.order[0] || "", marks: true, owners: false, wires: false, mode: E.modes[0] || null,
-    rows: {}, envs: {}, geoFold: {}, open: {}, query: "", flow: null, view: "overlay", sub: {},
+    rows: emDict(), envs: emDict(), geoFold: emDict(), open: emDict(), query: "", flow: null, view: "overlay", sub: emDict(),
     pane: null, rail: true, full: fig.getAttribute("data-pk-fill") === "on", touched: false };
   return E;
 }
@@ -2300,7 +2313,7 @@ function emGroupSetup(E) {
 }
 function emApplyGrouping(E) {
   E.regroup.forEach(function (n) {
-    var spec = E.v.mode ? n.groupings[E.v.mode] : null, pool = {}, placed = {}, out = [];
+    var spec = E.v.mode ? emOf(n.groupings, E.v.mode) : null, pool = emDict(), placed = emDict(), out = [];
     n.listed.forEach(function (kid) { pool[kid.id] = kid; E.parent[kid.id] = n.id; });
     if (spec) (spec.groups || []).forEach(function (g) {
       var members = [];
@@ -2322,18 +2335,32 @@ function emApplyGrouping(E) {
 
 /* ── points in time ── */
 function emLives(n, sid) { return !n.in || n.in.indexOf(sid) !== -1; }
-function emDelta(E, n) {
-  var i = E.order.indexOf(E.v.at), was = i > 0 ? E.order[i - 1] : null, then = E.order[i + 1] || null;
-  if (!emLives(n, E.v.at)) return was !== null && emLives(n, was) ? "gone" : "";
-  if (n.chg && n.chg[E.v.at]) return "chg";
-  if (was !== null && !emLives(n, was)) return "new";
-  if (then && !emLives(n, then)) return "go";
-  return "";
+/* How a box differs at the point in time shown: gone; or new, changed or
+ * leaving, of which more than one can hold. */
+function emGone(E, n) {
+  var i = E.order.indexOf(E.v.at);
+  return !emLives(n, E.v.at) && i > 0 && emLives(n, E.order[i - 1]);
 }
-function emVisible(E, n) { return emLives(n, E.v.at) || (E.v.marks && emDelta(E, n) === "gone"); }
+function emDeltas(E, n) {
+  var i = E.order.indexOf(E.v.at), out = [];
+  if (!emLives(n, E.v.at)) return emGone(E, n) ? ["gone"] : out;
+  if (i > 0 && !emLives(n, E.order[i - 1])) out.push("new");
+  if (emOf(n.chg, E.v.at)) out.push("chg");
+  if (i + 1 < E.order.length && !emLives(n, E.order[i + 1])) out.push("go");
+  return out;
+}
+function emVisible(E, n) { return emLives(n, E.v.at) || (E.v.marks && emGone(E, n)); }
 
 /* ── support dates, compared as times at midnight UTC ── */
-function emDayNum(s) { var p = String(s || "").split("-"); return Date.UTC(+p[0] || 0, (+p[1] || 1) - 1, +p[2] || 1); }
+/* A date written YYYY, YYYY-MM or YYYY-MM-DD, a missing part being the first;
+ * null for anything else (day() in estatecheck.py reads the same). */
+function emDayNum(s) {
+  var p = /^(\d{4})(?:-(\d{1,2})(?:-(\d{1,2}))?)?$/.exec(String(s === undefined || s === null ? "" : s));
+  if (!p || !+p[1]) return null;
+  var m = p[2] === undefined ? 1 : +p[2], d = p[3] === undefined ? 1 : +p[3], t = new Date(0);
+  t.setUTCFullYear(+p[1], m - 1, d);
+  return t.getUTCMonth() === m - 1 && t.getUTCDate() === d ? t.getTime() : null;
+}
 function emCutoffs(TH) {
   var red;
   if (!TH.red || TH.red === "today") {
@@ -2346,20 +2373,21 @@ function emCutoffs(TH) {
   later.setUTCFullYear(later.getUTCFullYear() + 2);
   return { red: red, amber: later.getTime() };
 }
+/* The end of ordinary support decides: eol (security fixes end), else eos
+ * (full support ends). Ended by the red date is red, unless an extension held
+ * (ext) runs past it. One that could be bought (extOffer) covers nothing.
+ * pagekit.support_band answers the same for a caller's own table. */
 function emSwBand(E, id) {
-  var s = E.D.software[id];
-  if (!s) return "unknown";
-  var dates = [];
-  if (s.ext) dates.push(s.ext);
-  else ["eos", "eol"].forEach(function (k) { if (s[k]) dates.push(s[k]); });
-  if (!dates.length) return "unknown";
-  var soonest = Math.min.apply(null, dates.map(emDayNum));
-  return soonest <= E.cut.red ? "red" : soonest < E.cut.amber ? "amber" : "ok";
+  var s = E.D.software[id], end = s ? emDayNum(s.eol || s.eos) : null;
+  if (end === null) return "unknown";
+  if (end > E.cut.red) return end < E.cut.amber ? "amber" : "ok";
+  var held = emDayNum(s.ext);
+  return held !== null && held > E.cut.red ? "ext" : "red";
 }
 /* Counted by band: a box's own software ("own"), what is inside it ("inside"),
  * or both. */
 function emTally(E, n, part) {
-  var t = { ok: 0, unknown: 0, amber: 0, red: 0, worst: 0 };
+  var t = { ok: 0, unknown: 0, amber: 0, ext: 0, red: 0, worst: 0 };
   function bump(band, k) { t[band] += k; var s = EM_SEV.indexOf(band); if (k && s > t.worst) t.worst = s; }
   if (part !== "inside") (n.sw || []).forEach(function (id) { bump(emSwBand(E, id), 1); });
   if (part !== "own") emKids(n).forEach(function (kid) {
@@ -2372,11 +2400,11 @@ function emTally(E, n, part) {
 }
 function emTallyWords(E, t) {
   var parts = [];
-  ["red", "amber", "unknown", "ok"].forEach(function (band) { if (t[band]) parts.push(t[band] + " " + (E.TH[band + "Text"] || "")); });
+  ["red", "ext", "amber", "unknown", "ok"].forEach(function (band) { if (t[band]) parts.push(t[band] + " " + (E.TH[band + "Text"] || "")); });
   return parts.join("; ") || E.TH.noneText || "";
 }
 function emAlertDot(E, band) {
-  if (band !== "red" && band !== "amber") return null;
+  if (!emAlert(band)) return null;
   var say = (E.TH.sectText || {})[band] || "";
   return emMk("span", "pk-em-dot pk-em-" + band, { role: "img", "aria-label": say, title: say });
 }
@@ -2395,12 +2423,30 @@ function emSub(E, n) {
   return n.children.filter(function (m) { return emLives(m, E.v.at); }).map(function (m) { return m.label; }).join(", ");
 }
 function emSearch(E, n) {
-  var q = E.v.query;
-  var self = !!q && n.kind !== "layer" && n.kind !== "env" && emLives(n, E.v.at) && emHay(E, n).indexOf(q) !== -1, any = self;
-  emKids(n).forEach(function (kid) { any = emSearch(E, kid) || any; });
-  n.hit = self;
-  n.holds = any;
-  return any;
+  var q = E.v.query, deep = false;
+  emKids(n).forEach(function (kid) { deep = emSearch(E, kid) || deep; });
+  n.hit = emHit(E, n, q, E.v.at);
+  n.deep = deep;
+  n.holds = deep || n.hit;
+  return n.holds;
+}
+function emHit(E, n, q, sid) { return !!q && n.kind !== "layer" && n.kind !== "env" && emLives(n, sid) && emHay(E, n).indexOf(q) !== -1; }
+/* How many boxes are marked; with none, the points in time that have one. */
+function emSayFound(E) {
+  var q = E.v.query, say = "", n = 0;
+  if (q) {
+    each(E.grid.querySelectorAll(".pk-em-match"), function (e) { if (!(E.byId[e.getAttribute("data-id")] || {}).made) n += 1; });
+    say = emWord(E, "foundCount").replace("{n}", n);
+    if (!n) {
+      var at = E.D.states.filter(function (s) {
+        if (s.id === E.v.at) return false;
+        for (var id in E.byId) if (!E.byId[id].made && emHit(E, E.byId[id], q, s.id)) return true;
+        return false;
+      });
+      say = emWord(E, "foundNone") + (at.length ? " " + emWord(E, "foundElsewhere").replace("{states}", esStates(E, at.map(function (s) { return s.id; }))) : "");
+    }
+  }
+  emSay(emQ(E, "found"), q + "\n" + say, [say]);
 }
 
 /* ── what is open ── */
@@ -2409,7 +2455,7 @@ function emOpen(E, n) {
   if (Object.prototype.hasOwnProperty.call(o, n.id)) return o[n.id];
   return n.kind === "layer" ? !!E.v.rows[n.layer] : n.kind === "env" ? !!E.v.envs[n.env] : false;
 }
-function emShowsInside(E, n) { return emOpen(E, n) || !!(E.v.query && n.holds && !n.hit); }
+function emShowsInside(E, n) { return emOpen(E, n) || !!(E.v.query && n.deep); }
 function emOpenAncestors(E, id) { for (var c = E.parent[id]; c; c = E.parent[c]) E.v.open[c] = true; }
 function emLayerNodes(E, lid) {
   var out = [];
@@ -2423,28 +2469,33 @@ function emOwner(E, n) { for (var c = n; c; c = E.byId[E.parent[c.id]]) if (c.ru
 function emRunClass(E, n, cls) { var r = emOwner(E, n); if (r && /^[a-z]+$/.test(r.by || "")) cls.push("pk-em-run-" + r.by); }
 function emOwnerLine(E, n) {
   if (!n.run) return null;
-  return emMk("span", "pk-em-runby pk-em-run-" + (n.run.by || ""), { text: n.run.who || (E.T.runBy || {})[n.run.by] || "" });
+  return emMk("span", "pk-em-runby pk-em-run-" + (n.run.by || ""), { text: n.run.who || emOf(E.T.runBy, n.run.by) || "" });
 }
 
 /* ── a box ── */
-function emTagEls(E, n, delta) {
-  var out = [], T = E.T, show = E.v.marks;
+function emTagEls(E, n, deltas) {
+  var out = [], T = E.T;
   function add(kind, word, title) { out.push(emMk("span", "pk-em-tag pk-em-t-" + kind, { title: title || null, text: word || "" })); }
-  if (show && delta === "new") add("new", T.tagNew);
-  if (show && delta === "chg") add("chg", T.tagChanged, n.chg[E.v.at]);
-  if (show && delta === "go") add("go", T.tagLeaving);
-  if (delta === "gone") add("gone", T.tagGone);
+  if (E.v.marks) deltas.forEach(function (d) {
+    if (d === "new") add("new", T.tagNew);
+    if (d === "chg") add("chg", T.tagChanged, emOf(n.chg, E.v.at));
+    if (d === "go") add("go", T.tagLeaving);
+    if (d === "gone") add("gone", T.tagGone);
+  });
   if (n.off) add("off", T.tagOff);
   if (n.planned) add("plan", T.tagPlanned);
   var env = E.envs[n.envTag];
   if (env) out.push(emMk("span", "pk-em-tag pk-em-t-env", { "--c": env.colour, text: env.short || env.label }));
   return out;
 }
-/* A box's i takes the colour of the box's own software. Something red or amber
- * inside it adds a small arrow pointing down on the i's edge, in the colour of
- * the worst of it, so the two never read as one. */
+/* A box's i takes the look of the box's own software: a filled disc (red), a
+ * square (covered only by an extension held), a thick ring (amber), a thin or
+ * a dashed one, so no two rest on colour alone. One of the first three inside
+ * it adds a small arrow pointing down on the i's edge, with the look of the
+ * worst of it, so the two never read as one. */
+function emAlert(band) { return band === "red" || band === "ext" || band === "amber"; }
 function emInMark(band) {
-  if (band !== "red" && band !== "amber") return null;
+  if (!emAlert(band)) return null;
   return emMk("span", "pk-em-in pk-em-" + band, { "aria-hidden": "true" },
     [emMk("@svg", null, { viewBox: "0 0 10 10" }, [emMk("@path", null, { d: "M5 1.6V8M2.2 5.3L5 8.1L7.8 5.3" })])]);
 }
@@ -2463,15 +2514,15 @@ function emBoxEl(E, n) {
   if (!emVisible(E, n)) return null;
   var kids = emKids(n).filter(function (k) { return emVisible(E, k); });
   if (n.made && !kids.length) return null;
-  var delta = emDelta(E, n), open = kids.length > 0 && emShowsInside(E, n), cls = ["pk-em-node"];
+  var deltas = emDeltas(E, n), open = kids.length > 0 && emShowsInside(E, n), cls = ["pk-em-node"];
   if (kids.length && !open) cls.push("pk-em-shut");
-  if (delta) cls.push("pk-em-is-" + delta);
+  deltas.forEach(function (d) { cls.push("pk-em-is-" + d); });
   if (n.minor) cls.push("pk-em-minor");
   if (n.logical) cls.push("pk-em-logical");
   emRunClass(E, n, cls);
   if (E.v.query) cls.push(n.hit ? "pk-em-match" : n.holds ? "pk-em-hasmatch" : "pk-em-nomatch");
   var live = kids.filter(function (k) { return emLives(k, E.v.at); }).length, sub = emSub(E, n);
-  var name = emMk("span", "pk-em-t", null, [emTagEls(E, n, delta), n.label,
+  var name = emMk("span", "pk-em-t", null, [emTagEls(E, n, deltas), n.label,
     live > 1 && !n.logical ? emMk("span", "pk-em-cnt", { text: "×" + live }) : null]);
   var head = emMk("div", "pk-em-nh", null, [
     emBtn("pk-em-tog", { "data-k": "t:" + n.id, disabled: !kids.length, "aria-expanded": emTF(open),
@@ -2487,13 +2538,13 @@ function emBoxEl(E, n) {
 /* ── a cell: one place's boxes on one layer ── */
 function emZoned(p) { return !!p.zones && p.zones.length > 1; }
 function emFillZones(E, body, list, p) {
-  var col = {}, piles = [], under = [];
+  var col = emDict(), piles = [], under = [];
   if (emZoned(p)) p.zones.forEach(function (z, i) { col[z.id] = i; });
   list.forEach(function (x) {
     var e = emBoxEl(E, x);
     if (!e) return;
     if (x.below) under.push(e);
-    else if (Object.prototype.hasOwnProperty.call(col, x.zone)) (piles[col[x.zone]] || (piles[col[x.zone]] = [])).push(e);
+    else if (x.zone in col) (piles[col[x.zone]] || (piles[col[x.zone]] = [])).push(e);
     else body.appendChild(e);
   });
   piles.forEach(function (els, i) { if (els) body.appendChild(emMk("div", "pk-em-zstack", { style: "grid-column:" + (i + 1) }, els)); });
@@ -2542,19 +2593,23 @@ function emCellEl(E, ln, p, words) {
 }
 /* The line under a place's name: its short form where it has one (an empty
  * short means none), else its sub-line; the sub-line leads its detail. */
+/* A place's ground boxes show when it is open, or when one of them is found. */
+function emGroundOpen(E, p) { return emOpen(E, p) || emGroundFound(E, p); }
+function emGroundFound(E, p) { return !!E.v.query && emKids(p).some(function (c) { return c.ground && c.holds; }); }
 function emPlaceLine(p) { return Object.prototype.hasOwnProperty.call(p, "short") ? p.short : p.sub; }
 function emPlaceEl(E, p) {
-  var delta = emDelta(E, p), ground = emKids(p).filter(function (c) { return c.ground && emVisible(E, c); });
-  var open = ground.length > 0 && emOpen(E, p), cls = ["pk-em-place"];
+  var deltas = emDeltas(E, p), ground = emKids(p).filter(function (c) { return c.ground && emVisible(E, c); });
+  var open = ground.length > 0 && emGroundOpen(E, p), cls = ["pk-em-place"];
   if (p.planned) cls.push("pk-em-planned");
-  if (delta) cls.push("pk-em-is-" + delta);
+  deltas.forEach(function (d) { cls.push("pk-em-is-" + d); });
+  if (E.v.query && p.hit) cls.push("pk-em-match");
   emRunClass(E, p, cls);
   if (ground.length && !open) cls.push("pk-em-shut");
   var head = emMk("div", "pk-em-ph2", null, [
     ground.length ? emBtn("pk-em-tog", { "data-k": "t:" + p.id, "aria-expanded": emTF(open),
       "aria-label": emWord(E, open ? "foldBox" : "openBox") + " " + p.label }, [emChev()]) : null,
     emMk("span", "pk-em-ico", null, [emIcon(p.icon || "place")]),
-    emMk("span", "pk-em-txt", null, [emMk("span", "pk-em-pt", null, [emTagEls(E, p, delta), p.label]),
+    emMk("span", "pk-em-txt", null, [emMk("span", "pk-em-pt", null, [emTagEls(E, p, deltas), p.label]),
       emPlaceLine(p) ? emMk("span", "pk-em-s", { text: emPlaceLine(p) }) : null, emOwnerLine(E, p)]),
     emInfo(E, p)]);
   var card = emMk("div", cls.join(" "), { "data-id": p.id }, [head]);
@@ -2581,7 +2636,7 @@ function emBand(p) { return p.band === "top"; }
 function emColWide(E, p) {
   return emKids(p).some(function (c) {
     if (!emVisible(E, c)) return false;
-    return c.ground ? emOpen(E, p) : emOpen(E, c) || !!(E.v.query && c.holds);
+    return c.ground ? emGroundOpen(E, p) : emOpen(E, c) || !!(E.v.query && c.holds);
   });
 }
 /* One track of a place's column. A folded place split into zones shares one
@@ -2593,15 +2648,19 @@ function emTrack(wide, parts) {
   return "minmax(" + lo + ", " + share + "fr)";
 }
 function emColumns(E) {
-  var cols = [], spans = [], geoOf = {}, tracks = [], at = [], next = 2;
+  var cols = [], spans = [], geoOf = emDict(), tracks = [], at = [], next = 2;
   E.D.geos.forEach(function (g) {
     var here = [];
-    (g.places || []).forEach(function (id) { var p = E.places[id]; if (p && !emBand(p) && emPlaceShown(E, p)) here.push(p); });
+    /* A place two geographies name is drawn once, in the first. */
+    (g.places || []).forEach(function (id) {
+      var p = E.places[id];
+      if (p && !(id in geoOf) && !emBand(p) && emPlaceShown(E, p)) { geoOf[id] = g.id; here.push(p); }
+    });
     if (!here.length) return;
     spans.push({ geo: g, first: cols.length, count: here.length });
-    here.forEach(function (p) { geoOf[p.id] = g.id; cols.push(p); });
+    here.forEach(function (p) { cols.push(p); });
   });
-  E.D.places.forEach(function (p) { if (!geoOf[p.id] && !emBand(p) && emPlaceShown(E, p)) cols.push(p); });
+  E.D.places.forEach(function (p) { if (!(p.id in geoOf) && !emBand(p) && emPlaceShown(E, p)) cols.push(p); });
   cols.forEach(function (p) {
     var parts = Math.max(1, (p.zones || []).length), wide = emColWide(E, p);
     at.push({ start: next, end: next + parts });
@@ -2635,11 +2694,16 @@ function emRowLabel(E, lay, cells) {
 function emRowsOf(E, plan) {
   var v = E.v, cols = plan.cols, out = [], across = "2 / " + (plan.tracks.length ? "-1" : "3");
   E.D.places.forEach(function (p) {
+    var named = false;
     if (!emBand(p) || !emPlaceShown(E, p)) return;
     emKids(p).forEach(function (ln) {
       if (ln.kind !== "layer" || !emVisible(E, ln) || !emHolds(E, ln)) return;
       var cell = emCellEl(E, ln, p, p.sub || p.label);
       cell.classList.add("pk-em-band");
+      if (!named) {   /* a band has no card: its first heading carries an i for the place */
+        named = true;
+        cell.insertBefore(emMk("div", "pk-em-bandh" + (v.query && p.hit ? " pk-em-match" : ""), { "data-id": p.id }, [cell.firstChild, emInfo(E, p)]), cell.firstChild);
+      }
       out.push({ label: emRowLabel(E, E.layers[ln.layer] || { id: ln.layer, label: emLayerWords(E, ln) }, [ln]), cells: [{ el: cell, col: across }] });
     });
   });
@@ -2652,21 +2716,22 @@ function emRowsOf(E, plan) {
       return { el: ln ? emCellEl(E, ln, cols[ci]) : emMk("div", "pk-em-cell pk-em-blank"), col: emCols(plan, ci) };
     }) });
   }
-  if (cols.some(emZoned)) {
+  if (cols.some(function (p) { return (p.zones || []).length; })) {
     var zc = [];
     cols.forEach(function (p, ci) {
-      if (emZoned(p)) p.zones.forEach(function (z, k) { zc.push({ el: emMk("div", "pk-em-zlab", { text: z.label }), col: String(plan.at[ci].start + k) }); });
+      (p.zones || []).forEach(function (z, k) { zc.push({ el: emMk("div", "pk-em-zlab", { text: z.label }), col: String(plan.at[ci].start + k) }); });
     });
     out.push({ label: emMk("div", "pk-em-glab", { text: emWord(E, "zones") }), cells: zc });
   }
-  var shown = cols.filter(function (p) { return !v.geoFold[plan.geoOf[p.id]]; });
+  /* A place found, or with a ground box found, shows whether or not its geography is folded. */
+  var shown = cols.filter(function (p) { return !v.geoFold[plan.geoOf[p.id]] || !!(v.query && p.hit) || emGroundFound(E, p); });
   if (shown.length) {
     var pc = [];
     cols.forEach(function (p, ci) { if (shown.indexOf(p) !== -1) pc.push({ el: emPlaceEl(E, p), col: emCols(plan, ci) }); });
     out.push({ label: emMk("div", "pk-em-glab", { text: emWord(E, "places") }), cells: pc });
   }
-  var hostAt = {}, bars = [], ci = 0;
-  E.D.hosts.forEach(function (h) { (h.places || []).forEach(function (id) { hostAt[id] = h; }); });
+  var hostAt = emDict(), bars = [], ci = 0;
+  E.D.hosts.forEach(function (h) { (h.places || []).forEach(function (id) { if (!(id in hostAt)) hostAt[id] = h; }); });
   while (ci < cols.length) {
     var h = shown.indexOf(cols[ci]) !== -1 ? hostAt[cols[ci].id] : null, run = 1;
     while (h && ci + run < cols.length && hostAt[cols[ci + run].id] === h && shown.indexOf(cols[ci + run]) !== -1) run += 1;
@@ -2713,13 +2778,21 @@ function emDraw(E) {
   else if (v.pane === "about") emAboutPane(E);
   else if (v.pane) emBoxPane(E, v.pane, true);
   emShowFlowNow(E);
+  emSayFound(E);
   emHashWrite(E);
   emFocusBack(E, back);
 }
-function emSyncControls(E) {
-  var v = E.v, st = E.D.states[E.order.indexOf(v.at)] || {}, box = emQ(E, "statebox");
+/* A status line is written only when its words change, so a screen reader
+ * says it once. */
+function emSay(box, key, kids) {
+  if (!box || box.getAttribute("data-was") === key) return;
+  box.setAttribute("data-was", key);
   box.textContent = "";
-  emAdd(box, [emMk("b", null, { text: st.label || st.short || "" }), st.when ? " · " + st.when : "", st.summary ? " · " + st.summary : ""]);
+  emAdd(box, kids);
+}
+function emSyncControls(E) {
+  var v = E.v, st = E.D.states[E.order.indexOf(v.at)] || {};
+  emSay(emQ(E, "statebox"), v.at, [emMk("b", null, { text: st.label || st.short || "" }), st.when ? " · " + st.when : "", st.summary ? " · " + st.summary : ""]);
   each(E.shell.querySelectorAll("[data-em-state]"), function (b) { emPress(b, b.getAttribute("data-em-state") === v.at); });
   each(E.shell.querySelectorAll("[data-em-layer]"), function (b) {
     emPress(b, emLayerNodes(E, b.getAttribute("data-em-layer")).some(function (n) { return emOpen(E, n); }));
@@ -2749,7 +2822,11 @@ function emEnvToggle(E, eid) {
 }
 
 /* ── flows: choose, open the path, mark it, then a view draws it ── */
-function emFlowOn(E, f) { return !f.in || f.in.indexOf(E.v.at) !== -1; }
+function emFlowOn(E, f) { return emLives(f, E.v.at); }
+/* A flow's name in a chooser, as the map and the sequences both list it. */
+function emFlowName(X, f) {
+  return (f.kind && !f.integ ? f.kind + ": " : "") + (f.label || f.id) + (f.planned ? " (" + emWord(X, "tagPlanned") + ")" : "");
+}
 function emFlowChoices(E) {
   var v = E.v, sel = emQ(E, "flow");
   if (v.flow && !(E.flows[v.flow] && emFlowOn(E, E.flows[v.flow]))) { v.flow = null; if (v.pane === "flow") emPaneHide(E); }
@@ -2761,10 +2838,10 @@ function emFlowChoices(E) {
     sel.appendChild(emMk("option", null, { value: "", text: emWord(E, "noFlow") }));
     live.forEach(function (f) {
       if (f.integ) integ.push(f);
-      else sel.appendChild(emMk("option", null, { value: f.id, text: (f.kind ? f.kind + ": " : "") + (f.label || f.id) }));
+      else sel.appendChild(emMk("option", null, { value: f.id, text: emFlowName(E, f) }));
     });
     if (integ.length) sel.appendChild(emMk("optgroup", null, { label: emWord(E, "integrations") + " (" + integ.length + ")" },
-      integ.map(function (f) { return emMk("option", null, { value: f.id, text: f.label || f.id }); })));
+      integ.map(function (f) { return emMk("option", null, { value: f.id, text: emFlowName(E, f) }); })));
     sel.setAttribute("data-was", sig);
   }
   sel.value = v.flow || "";
@@ -2774,21 +2851,41 @@ function emFlowChoices(E) {
   }
 }
 function emHopKey(f, i) { return f.id + "~" + i; }
+/* A flow's steps as every drawing reads them. An open step keeps its own row
+ * and its inside steps follow it: the first of those comes from the step
+ * before the open one, and the next step outside comes from the open one's
+ * box. A step passed through at no known place in the order ("loose") comes
+ * from nowhere and leads nowhere, and has no number. Each is { hop, key (its
+ * place in the model), num (as shown), prev (the step it comes from), inner,
+ * open, loose }. */
 function emSteps(E, f) {
-  var out = [];
+  var out = [], prev = null, count = 0;
   (f.hops || []).forEach(function (hop, i) {
-    var num = String(i + 1);
-    if (hop.sub && E.v.sub[emHopKey(f, i)]) hop.sub.forEach(function (s, j) { out.push({ hop: s, num: num + "." + (j + 1) }); });
-    else out.push({ hop: hop, num: num });
+    if (!hop.loose) count += 1;
+    var key = String(i + 1), num = hop.loose ? "–" : String(count), open = !!(hop.sub && E.v.sub[emHopKey(f, i)]);
+    var step = { hop: hop, i: i, j: -1, key: key, num: num, prev: hop.loose ? null : prev, inner: false, open: open, loose: !!hop.loose };
+    out.push(step);
+    if (open) {
+      var from = step.prev;
+      hop.sub.forEach(function (s, j) {
+        out.push(from = { hop: s, i: i, j: j, key: key + "." + (j + 1), num: num + "." + (j + 1), prev: from, inner: true, open: false, loose: false });
+      });
+    }
+    if (!hop.loose) prev = step;
   });
   return out;
+}
+/* The control that opens and closes the steps inside a step. */
+function emDrill(X, f, s, where) {
+  return emBtn("pk-em-drill", { "data-drill": emHopKey(f, s.i), "data-k": where + ":" + s.key, "aria-expanded": emTF(s.open),
+    text: s.open ? emWord(X, "closeHop") : emWord(X, "openHop").replace("{n}", s.hop.sub.length) });
 }
 function emSpot(E, id) {
   var found = null;
   each(E.grid.querySelectorAll("[data-id], [data-fold]"), function (e) {
     if (found) return;
     if (e.getAttribute("data-fold") === id) found = e;
-    else if (e.getAttribute("data-id") === id) found = e.classList.contains("pk-em-place") ? e : e.querySelector(":scope > .pk-em-nh");
+    else if (e.getAttribute("data-id") === id) found = e.querySelector(":scope > .pk-em-nh") || e;
   });
   return found;
 }
@@ -2805,8 +2902,13 @@ function emBoxAt(e, origin) {
 function emLayer(E, extra) {
   return emMk("@svg", "pk-em-flowlayer" + (extra ? " " + extra : ""), { width: E.grid.scrollWidth, height: E.grid.scrollHeight, "aria-hidden": "true" });
 }
-function emStroke(svg, d, cls, width, head) {
-  var p = emMk("@path", "pk-em-fl " + cls, { d: d, "marker-end": head ? "url(#" + head + ")" : null });
+/* The arrowheads of a flow's line: at its end, at both ends for a flow that
+ * goes both ways, at neither where which way it goes is not recorded. */
+function emHeads(f, id) { return f.direction === "unknown" ? {} : { end: id, start: f.direction === "both" ? id : null }; }
+function emStroke(svg, d, cls, width, heads) {
+  heads = heads || {};
+  var p = emMk("@path", "pk-em-fl " + cls, { d: d, "marker-end": heads.end ? "url(#" + heads.end + ")" : null,
+    "marker-start": heads.start ? "url(#" + heads.start + ")" : null });
   if (width) p.style.strokeWidth = width + "px";
   svg.appendChild(p);
   return p;
@@ -2835,42 +2937,55 @@ function emWireCurve(a, b) {
     var mid = (ay + by) / 2;
     return { d: "M" + ax + " " + ay + " C" + ax + " " + mid + " " + bx + " " + mid + " " + bx + " " + by, x: (ax + bx) / 2, y: mid };
   }
-  return { d: emCurve(a, b), x: (a.x + a.w + b.x) / 2, y: (a.y + b.y) / 2 };
+  /* Side by side: over the top, clear of the words in what lies between. */
+  var top = Math.min(a.y, b.y), up = 14 + Math.min(16, Math.abs(bx - ax) / 100);
+  return { d: "M" + ax + " " + a.y + " C" + ax + " " + (top - up) + " " + bx + " " + (top - up) + " " + bx + " " + b.y, x: (ax + bx) / 2, y: top - up * 0.75 };
 }
-function emEvidenceName(level) { for (var k in EM_EVIDENCE) if (EM_EVIDENCE[k] === level) return k; return "records"; }
+/* One of the four levels: what is not one of them, or not given, is unknown. */
+function emEv(ev) { return emOf(EM_EVIDENCE, ev) === undefined ? "unknown" : ev; }
+function emLevel(ev) { return EM_EVIDENCE[emEv(ev)]; }
 function emDrawWires(E) {
   emLegendDim(E, "integ", E.v.wires);
-  if (!E.v.wires) return;
-  var pairs = [], byKey = {}, origin = E.grid.getBoundingClientRect();
+  if (!E.v.wires) { emSay(emQ(E, "integsay"), "", []); return; }
+  var pairs = [], byKey = emDict(), origin = E.grid.getBoundingClientRect(), total = 0, away = 0, folded = 0;
   E.D.flows.forEach(function (f) {
     if (!f.integ || !emFlowOn(E, f)) return;
+    total += 1;
     var from = E.byId[f.from], to = E.byId[f.to];
-    if (!from || !to || !emLives(from, E.v.at) || !emLives(to, E.v.at)) return;
+    if (!from || !to || !emLives(from, E.v.at) || !emLives(to, E.v.at)) { away += 1; return; }
     var a = emNearest(E, f.from), b = emNearest(E, f.to);
-    if (!(a && b) || a.el === b.el) return;
+    if (!(a && b) || a.el === b.el) { folded += 1; return; }
     var key = [a.id, b.id].sort().join("|"), pair = byKey[key];
-    if (!pair) { pair = byKey[key] = { a: a, b: b, count: 0, best: 1 }; pairs.push(pair); }
+    if (!pair) { pair = byKey[key] = { a: a, b: b, count: 0, ev: emEv(f.ev) }; pairs.push(pair); }
     pair.count += 1;
-    pair.best = Math.max(pair.best, EM_EVIDENCE[f.ev] || 0);
+    if (emLevel(f.ev) < emLevel(pair.ev)) pair.ev = emEv(f.ev);   /* no surer than the least sure of them */
   });
-  var svg = emLayer(E, "pk-em-integlayer");
+  var svg = emLayer(E, "pk-em-integlayer"), counts = [];
   pairs.forEach(function (pair) {
     var w = emWireCurve(emBoxAt(pair.a.el, origin), emBoxAt(pair.b.el, origin));
     var width = Math.min(6, 1.5 + 1.3 * Math.log(pair.count) / Math.LN2);
     emStroke(svg, w.d, "pk-em-halo", width + 4);
-    emStroke(svg, w.d, "pk-em-integ " + emEvidenceName(pair.best), width);
-    if (pair.count > 1) svg.appendChild(emMk("@text", "pk-em-integn", { x: w.x + 6, y: w.y, text: "×" + pair.count }));
+    emStroke(svg, w.d, "pk-em-integ " + pair.ev, width);
+    if (pair.count > 1) counts.push(emMk("@text", "pk-em-integn", { x: w.x + 6, y: w.y, text: "×" + pair.count }));
   });
+  emAdd(svg, counts);   /* last, so no line crosses one */
   svg.setAttribute("data-lines", String(pairs.length));
   E.grid.appendChild(svg);
+  var say = emWord(E, "integCount").replace("{n}", total - away - folded).replace("{m}", total);
+  if (folded) say += " " + emWord(E, "integFolded").replace("{n}", folded);
+  if (away) say += " " + emWord(E, "integAway").replace("{n}", away);
+  emSay(emQ(E, "integsay"), say, [say]);
 }
 function emRevealPath(E, f) { emSteps(E, f).forEach(function (s) { if (E.byId[s.hop.node]) emOpenAncestors(E, s.hop.node); }); }
 function emUnmark(E) {
   each(E.grid.querySelectorAll(".pk-em-flowlayer, .pk-em-stepdot"), function (e) { e.parentNode.removeChild(e); });
   each(E.grid.querySelectorAll(".pk-em-path, .pk-em-hop"), function (e) { e.classList.remove("pk-em-path", "pk-em-hop"); });
 }
+/* The steps there at this point in time, each with what stands for it on
+ * screen. One whose way in passes through something not there comes from the
+ * last step before that which is ("gap"). */
 function emMarkPath(E, f) {
-  var marked = [];
+  var marked = [], of = emDict();
   emSteps(E, f).forEach(function (s) {
     var n = E.byId[s.hop.node];
     if (!n || !emLives(n, E.v.at)) return;
@@ -2879,30 +2994,31 @@ function emMarkPath(E, f) {
     var box = spot.el.classList.contains("pk-em-nh") ? spot.el.parentNode : spot.el;
     box.classList.add("pk-em-hop");
     for (var c = box; c && c !== E.grid; c = c.parentNode) if (c.matches && c.matches(".pk-em-node, .pk-em-place")) c.classList.add("pk-em-path");
-    marked.push({ num: s.num, hop: s.hop, id: spot.id, el: spot.el });
+    var from = s.prev, gap = false;
+    for (; from && !of[from.key]; from = from.prev) gap = gap || !emLives(E.byId[from.hop.node] || {}, E.v.at);
+    marked.push(of[s.key] = { num: s.num, hop: s.hop, id: spot.id, el: spot.el, from: from ? of[from.key] : null, gap: gap, inner: s.inner });
   });
   return marked;
 }
 function emOverlay(E, f, marked) {
-  var origin = E.grid.getBoundingClientRect(), svg = emLayer(E, ""), headId = E.ident + "-head", dots = [], at = {}, last = null;
+  var origin = E.grid.getBoundingClientRect(), svg = emLayer(E, ""), headId = E.ident + "-head", dots = [], at = emDict();
   var marker = emMk("@marker", null, { id: headId, viewBox: "0 0 12 12", refX: 10, refY: 6, markerWidth: 8, markerHeight: 8, orient: "auto-start-reverse" },
     [emMk("@path", "pk-em-arrow", { d: "M1 1L11 6L1 11Z" })]);
   svg.appendChild(emMk("@defs", null, null, [marker]));
   marked.forEach(function (s) {
-    var r = emBoxAt(s.el, origin), dot = at[s.id];
-    if (!dot) { dot = at[s.id] = { r: r, nums: [], guess: false }; dots.push(dot); }
+    var dot = at[s.id];
+    s.r = emBoxAt(s.el, origin);
+    if (!dot) { dot = at[s.id] = { r: s.r, nums: [], ev: "measured" }; dots.push(dot); }
     dot.nums.push(s.num);
-    if (s.hop.ev === "inferred") dot.guess = true;
-    if (last && last.el !== s.el) {
-      var d = emCurve(last.r, r);
-      emStroke(svg, d, "pk-em-halo");
-      emStroke(svg, d, s.hop.ev || "records", 0, headId);
-    }
-    last = { el: s.el, r: r };
+    if (emLevel(s.hop.ev) < emLevel(dot.ev)) dot.ev = emEv(s.hop.ev);
+    if (!s.from || s.from.el === s.el) return;
+    var d = emCurve(s.from.r, s.r);
+    emStroke(svg, d, "pk-em-halo");
+    emStroke(svg, d, s.gap ? "pk-em-gap" : emEv(s.hop.ev), s.inner ? 1.8 : 0, s.gap ? null : emHeads(f, headId));
   });
   E.grid.appendChild(svg);
   dots.forEach(function (dot) {
-    E.grid.appendChild(emMk("div", "pk-em-stepdot" + (dot.guess ? " pk-em-inferred" : ""),
+    E.grid.appendChild(emMk("div", "pk-em-stepdot pk-em-" + dot.ev,
       { style: "left:" + (dot.r.x - 12) + "px;top:" + (dot.r.y - 9) + "px", text: dot.nums.join(", ") }));
   });
 }
@@ -2925,21 +3041,22 @@ function emPickFlow(E, id) {
 }
 
 /* ── how we know: a three-bar meter, and the popover it opens ── */
-function emEvWord(E, ev) { return (E.T.evidence || {})[ev || "records"] || ev || ""; }
+function emEvWord(E, ev) { return emOf(E.T.evidence, ev || "unknown") || ev || ""; }
 function emBars() { return [emMk("i"), emMk("i"), emMk("i")]; }
 function emMeter(E, ev, ids, node, seen) {
   var slot = E.meters.length, lead = null, hint = emEvWord(E, ev);
   E.meters.push({ ev: ev, ids: ids || [], node: node, seen: seen || "" });
   (ids || []).forEach(function (id) { if (!lead && E.prov[id]) lead = E.prov[id]; });
   if (lead) hint += " · " + (lead.when ? emDay(E, lead.when) + " · " : "") + (lead.title || "");
-  return emBtn("pk-em-conf pk-em-l" + (EM_EVIDENCE[ev] || 0),
+  return emBtn("pk-em-conf pk-em-l" + emLevel(ev),
     { "data-pop": "m" + slot, "aria-expanded": "false", title: hint, "aria-label": emWord(E, "howWeKnow") + ": " + emEvWord(E, ev) }, emBars());
 }
 function emOutLink(url, words) {
   if (!/^https?:\/\//i.test(url || "")) return null;
-  var a = emMk("a", null, { target: "_blank", rel: "noopener", text: (words || "") + " ↗" });
+  var a = emMk("a", null, { target: "_blank", rel: "noopener noreferrer", text: (words || "") + " ↗" });
   a.setAttribute("href", url);
-  return a;
+  /* A viewer's frame may open nothing, and says nothing: there the address shows too, to copy. */
+  return FRAMED ? emMk("span", "pk-em-out", null, [a, emMk("span", "pk-em-addr", { text: url })]) : a;
 }
 function emLogFor(E, id) {
   var out = [];
@@ -2954,8 +3071,8 @@ function emPopOpen(E, btn) {
   if (!m || again) return;
   var shut = emBtn("pk-em-x", { "data-popclose": "1", "aria-label": emWord(E, "close"), text: "×" });
   var kids = [shut,
-    emMk("p", "pk-em-poph", null, [emMk("span", "pk-em-conf pk-em-l" + (EM_EVIDENCE[m.ev] || 0), { "aria-hidden": "true" }, emBars()), emInitial(emEvWord(E, m.ev))]),
-    emMk("p", "pk-em-m", { text: (E.T.evidenceMeaning || {})[m.ev || "records"] || "" }),
+    emMk("p", "pk-em-poph", null, [emMk("span", "pk-em-conf pk-em-l" + emLevel(m.ev), { "aria-hidden": "true" }, emBars()), emInitial(emEvWord(E, m.ev))]),
+    emMk("p", "pk-em-m", { text: emOf(E.T.evidenceMeaning, m.ev || "unknown") || "" }),
     m.seen ? emMk("p", "pk-em-seen", { text: m.seen }) : null];
   m.ids.forEach(function (id) {
     var p = E.prov[id];
@@ -2993,6 +3110,7 @@ function emPopClose(E) {
 /* ── the side panel: a box, a flow, or the sources ── */
 function emDay(E, d) {
   if (!d) return emWord(E, "notKnown");
+  if (emDayNum(d) === null) return String(d);
   var names = String(E.T.months || "").split(/\s+/), bits = String(d).split("-"), out = [];
   if (bits[2]) out.push(String(+bits[2]));
   if (bits[1] && names[+bits[1] - 1]) out.push(names[+bits[1] - 1]);
@@ -3013,7 +3131,11 @@ function emPaneHide(E) {
   E.shell.classList.remove("pk-em-paneled");
   emPopClose(E);
 }
-function emGoBtn(E, id) { return emBtn("pk-em-nl", { "data-go": id, text: (E.byId[id] || {}).label || id }); }
+function emName(E, n) {
+  if (n.kind === "layer") return emLayerWords(E, n);
+  return n.label || (n.kind === "env" && (E.envs[n.env] || {}).label) || n.env || n.id;
+}
+function emGoBtn(E, id) { return emBtn("pk-em-nl", { "data-go": id, text: E.byId[id] ? emName(E, E.byId[id]) : id }); }
 function emLabelled(word, value) { return emMk("p", null, null, [emMk("b", null, { text: (word || "") + ":" }), " ", value]); }
 function emSubhead(words) { return emMk("p", "pk-em-ph3", { text: words || "" }); }
 function emLogBlock(E, log) {
@@ -3022,26 +3144,27 @@ function emLogBlock(E, log) {
 function emTrail(E, id) {
   var up = [];
   for (var c = E.parent[id]; c; c = E.parent[c]) {
-    var n = E.byId[c], crumb = { words: n.label };
-    if (n.kind === "layer") crumb.words = emLayerWords(E, n);
-    else crumb.id = n.id;
-    if (n.kind === "env" && E.envs[n.env]) crumb.words = E.envs[n.env].label;
-    up.push(crumb);
+    var n = E.byId[c];
+    up.push(n.kind === "layer" ? { words: emName(E, n) } : { id: n.id });
   }
   return up.reverse();
 }
 function emProvFor(E, n) { for (var c = n; c; c = E.byId[E.parent[c.id]]) if (c.prov && c.prov.length) return c.prov; return []; }
 function emBestEvidence(E, ids) {
   var top = -1, name = null;
-  ids.forEach(function (id) { var p = E.prov[id], lv = p ? EM_EVIDENCE[p.ev] || 0 : -1; if (lv > top) { top = lv; name = p.ev; } });
+  ids.forEach(function (id) { var p = E.prov[id], lv = p ? emLevel(p.ev) : -1; if (lv > top) { top = lv; name = p.ev; } });
   return name;
 }
 function emSwCard(E, sid) {
   var s = E.D.software[sid], band = emSwBand(E, sid), T = E.T;
   var swBits = [emMk("b", null, { text: s ? [s.name, s.version].filter(Boolean).join(" ") : sid }), emMk("span", "pk-em-rw", { text: E.TH[band + "Text"] || "" })];
   if (s) {
-    swBits.push(emMk("br"), emWord(E, "eos") + ": " + emDay(E, s.eos) + " · " + emWord(E, "eol") + ": " + emDay(E, s.eol));
-    if (s.ext) swBits.push(emMk("br"), emWord(E, "ext") + ": " + emDay(E, s.ext), s.extNote ? emMk("span", "pk-em-src", { text: " (" + s.extNote + ")" }) : null);
+    /* Only the dates given; with neither, that the end of support is not known. */
+    var ends = ["eos", "eol"].filter(function (k) { return s[k]; });
+    swBits.push(emMk("br"), (ends.length ? ends : ["eol"]).map(function (k) { return emWord(E, k) + ": " + emDay(E, s[k]); }).join(" · "));
+    ["ext", "extOffer"].forEach(function (k) {
+      if (s[k]) swBits.push(emMk("br"), emWord(E, k) + ": " + emDay(E, s[k]), s[k + "Note"] ? emMk("span", "pk-em-src", { text: " (" + s[k + "Note"] + ")" }) : null);
+    });
     ["note", "about"].forEach(function (k) { if (s[k]) swBits.push(emMk("br"), emMk("span", "pk-em-src", { text: s[k] })); });
     if (s.url) swBits.push(emMk("br"), emOutLink(s.url, T.productPage));
     if (s.src) swBits.push(emMk("br"), emMk("span", "pk-em-src", { text: emWord(E, "source") + ": " + s.src + (s.conf ? " (" + s.conf + ")" : "") }));
@@ -3049,7 +3172,7 @@ function emSwCard(E, sid) {
   return emMk("div", "pk-em-risk pk-em-" + band, null, swBits);
 }
 function emInsideRow(E, k) {
-  var m = emMarkOf(E, k), first = [k.kind === "layer" ? emLayerWords(E, k) : emGoBtn(E, k.id)];
+  var m = emMarkOf(E, k), first = [k.kind === "layer" ? emName(E, k) : emGoBtn(E, k.id)];
   if (k.off) first.push(" ", emMk("span", "pk-em-tag pk-em-t-off", { text: emWord(E, "tagOff") }));
   var sub = emSub(E, k);
   if (sub) first.push(emMk("br"), emMk("span", "pk-em-src", { text: sub }));
@@ -3068,7 +3191,7 @@ function emBoxPane(E, id, quiet) {
   if (!n) return;
   E.v.pane = id;
   var env = E.envs[n.envTag], out = [];
-  emPaneOpen(E, (n.kindLabel || "") + (env ? " · " + env.label : ""), n.label);
+  emPaneOpen(E, (n.kindLabel || "") + (env ? " · " + env.label : ""), emName(E, n));
   var flow = E.v.flow && E.flows[E.v.flow];
   if (flow) out.push(emMk("p", null, null, [emBtn("pk-em-nl", { "data-back": "1", text: "← " + emWord(E, "backTo") + " " + flow.label })]));
   var trail = emTrail(E, id);
@@ -3080,7 +3203,7 @@ function emBoxPane(E, id, quiet) {
   out.push(emSubhead(T.acrossStates), emMk("div", "pk-em-statesrow", null, E.D.states.map(function (s) {
     return emMk("span", emLives(n, s.id) ? "pk-em-on" : null, { title: s.label || null, text: s.short || s.id });
   })));
-  if (n.chg) E.D.states.forEach(function (s) { if (n.chg[s.id]) out.push(emLabelled(s.short || s.id, n.chg[s.id])); });
+  if (n.chg) E.D.states.forEach(function (s) { if (emOf(n.chg, s.id)) out.push(emLabelled(s.short || s.id, n.chg[s.id])); });
   var ids = emProvFor(E, n), ev = n.ev || emBestEvidence(E, ids);
   if (ev) out.push(emMk("p", "pk-em-howknow", null, [emWord(E, "howWeKnow") + ":", emMeter(E, ev, ids, n.id), emMk("span", null, { text: emEvWord(E, ev) })]));
   if (n.sub && n.kind === "place") out.push(emMk("p", "pk-em-lead", { text: n.sub }));
@@ -3090,7 +3213,7 @@ function emBoxPane(E, id, quiet) {
     n.url ? emMk("p", null, null, [emOutLink(n.url, n.urlText || T.productPage)]) : null]));
   var run = emOwner(E, n);
   if (run) {
-    var how = ((T.runBy || {})[run.by] || run.by || "") + (run.ev && run.ev !== "records" ? "; " + emEvWord(E, run.ev) : "");
+    var how = (emOf(T.runBy, run.by) || run.by || "") + (run.ev && run.ev !== "records" ? "; " + emEvWord(E, run.ev) : "");
     out.push(emLabelled(T.whoRuns, emMk("span", null, null, [(run.who || "") + " ", emMk("span", "pk-em-src", { text: "(" + how + ")" })])));
   }
   var mine = n.sw || [], inside = emKids(n).filter(function (k) { return emLives(k, E.v.at); });
@@ -3113,27 +3236,27 @@ function emBoxPane(E, id, quiet) {
   emPaneFill(E, out);
   if (!quiet) { E.side.querySelector(".pk-em-x").focus(); emHashWrite(E); }
 }
-function emHopBits(E, hop, num) {
-  return [emMk("span", "pk-em-num", { text: num }), emBtn("pk-em-nl", { "data-step": hop.node || "", text: hop.label || hop.node || "" }),
-    emMeter(E, hop.ev, hop.prov, hop.node, hop.seen), hop.detail ? emMk("div", "pk-em-d", { text: hop.detail }) : null];
+/* One step of a flow's panel: a step whose box is not there says so. */
+function emHopItem(E, s) {
+  var hop = s.hop, n = E.byId[hop.node], away = n && !emLives(n, E.v.at), say = [s.loose && emWord(E, "noOrder"), away && emWord(E, "notNow")].filter(Boolean);
+  return emMk("li", "pk-em-" + emEv(hop.ev) + (away ? " pk-em-away" : ""), { "data-hop": s.key }, [emMk("span", "pk-em-num", { text: s.num }),
+    emBtn("pk-em-nl", { "data-step": hop.node || "", "data-k": "s:" + s.key, text: hop.label || hop.node || "" }),
+    emMeter(E, hop.ev, hop.prov, hop.node, hop.seen), say.length ? emMk("div", "pk-em-d pk-em-say", { text: emInitial(say.join("; ")) }) : null,
+    hop.detail ? emMk("div", "pk-em-d", { text: hop.detail }) : null]);
 }
 function emFlowPane(E, quiet) {
   var f = E.flows[E.v.flow];
   if (!f) return;
   E.v.pane = "flow";
-  emPaneOpen(E, f.kind, f.label);
-  var list = emMk("ol", "pk-em-path");
-  (f.hops || []).forEach(function (hop, i) {
-    var num = String(i + 1), key = emHopKey(f, i), open = !!E.v.sub[key];
-    var item = emMk("li", "pk-em-" + (hop.ev || "records"), null, emHopBits(E, hop, num));
-    if (hop.sub) {
-      item.appendChild(emBtn("pk-em-drill", { "data-drill": key, "aria-expanded": emTF(open),
-        text: open ? emWord(E, "closeHop") : emWord(E, "openHop").replace("{n}", hop.sub.length) }));
-      if (open) item.appendChild(emMk("ol", "pk-em-path", null, hop.sub.map(function (s, j) {
-        return emMk("li", "pk-em-" + (s.ev || "records"), null, emHopBits(E, s, num + "." + (j + 1)));
-      })));
-    }
+  emPaneOpen(E, (f.kind || "") + (f.planned ? " · " + emWord(E, "tagPlanned") : ""), f.label || f.id);
+  var list = emMk("ol", "pk-em-path"), inner = null;
+  emSteps(E, f).forEach(function (s) {
+    var item = emHopItem(E, s);
+    if (s.inner) { inner.appendChild(item); return; }
     list.appendChild(item);
+    if (!s.hop.sub) return;
+    item.appendChild(emDrill(E, f, s, "p"));
+    if (s.open) item.appendChild(inner = emMk("ol", "pk-em-path"));
   });
   var asSeq = null;
   if (E.seqHref) {
@@ -3141,7 +3264,7 @@ function emFlowPane(E, quiet) {
     asSeq.setAttribute("href", esHref(E.seqHref, { s: E.v.at, f: f.id }));
   }
   emPaneFill(E, [f.summary ? emMk("p", null, { text: f.summary }) : null, asSeq ? emMk("p", null, null, [asSeq]) : null, list]);
-  if (!quiet) emHashWrite(E);
+  if (!quiet) { E.side.querySelector(".pk-em-x").focus(); emHashWrite(E); }
 }
 function emAboutPane(E) {
   var D = E.D, out = [];
@@ -3157,6 +3280,23 @@ function emAboutPane(E) {
   emPaneFill(E, out);
   emHashWrite(E);
 }
+/* Closing the panel puts the reader back where they opened it from: the
+ * flow's chooser, the button for the sources, or the box's i (or that of the
+ * nearest thing still showing that holds it). */
+function emPaneClose(E) {
+  var was = E.v.pane, to = null;
+  emPaneHide(E);
+  emHashWrite(E);
+  if (was === "flow" || was === "about") to = emQ(E, was);
+  else for (var c = was; c && !to; c = E.parent[c]) to = emKeyed(E, "i:" + c) || emKeyed(E, "f:" + c);
+  if (!emOnScreen(to)) to = emQ(E, "ctl");
+  try { to.focus({ preventScroll: true }); } catch (x) {}
+}
+function emKeyed(E, key) {
+  var found = null;
+  each(E.grid.querySelectorAll("[data-k]"), function (e) { if (!found && e.getAttribute("data-k") === key && emOnScreen(e)) found = e; });
+  return found;
+}
 function emJump(E, id) {
   emOpenAncestors(E, id);
   emDraw(E);
@@ -3170,7 +3310,7 @@ function emJump(E, id) {
 
 /* ── the view in the page's address: s (point in time), f (flow), n (box) ── */
 function emHashWrite(E) {
-  if (!E.first) return;
+  if (!E.first || E.arriving) return;   /* written once on arrival, when all the address names is open */
   var v = E.v, parts = ["s=" + encodeURIComponent(v.at)];
   if (v.flow) parts.push("f=" + encodeURIComponent(v.flow));
   if (v.pane && E.byId[v.pane]) parts.push("n=" + encodeURIComponent(v.pane));
@@ -3192,6 +3332,26 @@ function emChip(attr, value, words, title, colour) {
 }
 /* A short line in a flow's style, for a legend. */
 function emKeyLine(cls) { return emMk("@svg", "pk-em-key", { width: 30, height: 10, "aria-hidden": "true" }, [emMk("@line", "pk-em-fl " + cls, { x1: 0, y1: 5, x2: 30, y2: 5 })]); }
+/* The key to a flow's lines: how we know each step, then a step that is not there. */
+function emFlowKey(X, away) {
+  var ev = X.T.evidence || {};
+  return ["measured", "records", "inferred", "unknown"].map(function (k) { return [emKeyLine(k), ev[k] || ""]; }).concat([[emKeyLine(away), emWord(X, "notNow")]]);
+}
+/* The integrations the model lists and the drawing cannot hold, since an end
+ * of each has no box: folded beside the flows, on the map and the sequences. */
+function emWay(f) { return f.direction === "both" ? " ↔ " : f.direction === "unknown" ? " — " : " → "; }
+function emUndrawn(X) {
+  var gone = X.D.skipped || [];
+  if (!gone.length) return null;
+  function end(e) { return e ? e.name + (e.drawn ? "" : " (" + emWord(X, "undrawnEnd") + ")") : ""; }
+  return emMk("details", "pk-em-undrawn", null, [emMk("summary", null, { text: emWord(X, "undrawn") + " (" + gone.length + ")" }),
+    emMk("p", "pk-em-hint", { text: emWord(X, "undrawnWhy") }),
+    emMk("ul", null, null, gone.map(function (g) {
+      return emMk("li", null, { "data-id-undrawn": g.id }, [emMk("b", null, { text: emFlowName(X, g) }), emMk("span", null, { text: end(g.from) + emWay(g) + end(g.to) }),
+        g.summary ? emMk("span", null, { text: g.summary }) : null,
+        g["in"] ? emMk("span", null, { text: emWord(X, "inStates") + ": " + esStates(X, g["in"]) }) : null]);
+    }))]);
+}
 function emRail(E) {
   var T = E.T, D = E.D, TH = E.TH, ident = E.ident, out = [];
   function railSay(k) { return T[k] || ""; }
@@ -3220,14 +3380,14 @@ function emRail(E) {
   railTool("who", railSay("whoRuns"), false);
   var runs = T.runBy || {};
   legend(["us", "supplier", "shared"].map(function (by) { return [emMk("span", "pk-em-swatch pk-em-run-" + by), runs[by] || ""]; }));
-  if (D.flows.some(function (f) { return f.integ; })) { railTool("integ", railSay("allIntegrations"), false); legend([[emKeyLine("pk-em-integ records"), railSay("integHint")]]); }
+  if (D.flows.some(function (f) { return f.integ; })) { railTool("integ", railSay("allIntegrations"), false); legend([[emKeyLine("pk-em-integ records"), railSay("integHint")]]); out.push(emMk("p", "pk-em-hint", { "data-em": "integsay", role: "status" })); }
   if (D.flows.length) {
     heading("flows", ident + "-flow");
-    out.push(emMk("select", null, { "data-em": "flow", id: ident + "-flow", "aria-label": railSay("flowLabel") }));
+    out.push(emMk("select", null, { "data-em": "flow", id: ident + "-flow", title: railSay("flowLabel") || null }));
     if (E.seqHref) out.push(E.seqLink = emMk("a", "pk-em-seqlink", { hidden: true, text: railSay("seqOpen") + " →" }));
-    var ev = T.evidence || {};
-    legend(["measured", "records", "inferred"].map(function (k) { return [emKeyLine(k), ev[k] || ""]; }));
+    legend(emFlowKey(E, "pk-em-gap"));
   }
+  out.push(emUndrawn(E));
   heading("layers");
   var chips = [];
   for (var i = D.layers.length - 1; i >= 0; i -= 1) chips.push(emChip("data-em-layer", D.layers[i].id, D.layers[i].label, D.layers[i].desc, null));
@@ -3238,9 +3398,10 @@ function emRail(E) {
   }
   heading("find", ident + "-q");
   out.push(emMk("input", null, { type: "search", "data-em": "q", id: ident + "-q", placeholder: railSay("findPlaceholder"), "aria-label": railSay("findLabel") }));
+  out.push(emMk("p", "pk-em-hint", { "data-em": "found", role: "status" }));
   out.push(emMk("div", "pk-em-row", null, [emBtn("pk-em-tool", { "data-em": "openall", text: railSay("openAll") }), emBtn("pk-em-tool", { "data-em": "foldall", text: railSay("foldAll") })]));
   heading("endOfSupport");
-  legend([[railBand("red"), TH.redText || ""], [railBand("amber"), TH.amberText || ""], [railBand("ok"), TH.okText || ""],
+  legend([[railBand("red"), TH.redText || ""], [railBand("ext"), TH.extText || ""], [railBand("amber"), TH.amberText || ""], [railBand("ok"), TH.okText || ""],
     [railBand("unknown"), TH.unknownText || ""],
     [emMk("span", "pk-em-info", { "aria-hidden": "true" }, ["i", emInMark("red")]), TH.insideText || ""], [TH.groupText || ""]]);
   heading("aboutTitle");
@@ -3250,7 +3411,7 @@ function emRail(E) {
 function emBuild(E) {
   E.grid = emMk("div", "pk-em-grid");
   E.stage = emMk("div", "pk-em-main", null, [emMk("div", "pk-em-state", null, [emBtn("pk-em-ctltog", { "data-em": "ctl", "aria-expanded": "true" }),
-    emMk("span", null, { "data-em": "statebox" })]), E.grid]);
+    emMk("span", null, { "data-em": "statebox", role: "status" })]), E.grid]);
   E.sideBody = emMk("div", "pk-em-pbd");
   E.side = emMk("aside", "pk-em-panel", { hidden: true }, [emMk("div", "pk-em-phd", null, [
     emMk("div", null, null, [emMk("p", "pk-em-pk"), emMk("p", "pk-em-ph", { role: "heading", "aria-level": "2" })]),
@@ -3293,10 +3454,10 @@ var EM_TOOLS = {
     E.D.layers.forEach(function (l) { v.rows[l.id] = true; });
     E.D.envs.forEach(function (x) { v.envs[x.id] = true; });
     for (var id in v.open) if (E.byId[id] && (E.byId[id].kind === "layer" || E.byId[id].kind === "env")) delete v.open[id];
-    v.geoFold = {};
+    v.geoFold = emDict();
     emDraw(E);
   },
-  foldall: function (E) { E.v.rows = {}; E.v.envs = {}; E.v.open = {}; emDraw(E); }
+  foldall: function (E) { E.v.rows = emDict(); E.v.envs = emDict(); E.v.open = emDict(); emDraw(E); }
 };
 var EM_ANYWHERE = [
   ["data-em-state", function (E, id) { E.v.at = id; emDraw(E); }],
@@ -3337,9 +3498,9 @@ function emClick(E, e) {
   if (meter) { e.preventDefault(); emPopOpen(E, meter); return; }
   if (t.closest("[data-popclose]")) { emPopClose(E); return; }
   if (!t.closest(".pk-em-pop")) emPopClose(E);
-  var named = t.closest("[data-em]"), act = named && EM_TOOLS[named.getAttribute("data-em")];
+  var named = t.closest("[data-em]"), act = named && emOf(EM_TOOLS, named.getAttribute("data-em"));
   if (act) { act(E, named); return; }
-  if (t.closest(".pk-em-x") && E.side.contains(t)) { emPaneHide(E); emHashWrite(E); return; }
+  if (t.closest(".pk-em-x") && E.side.contains(t)) { emPaneClose(E); return; }
   if (emRoute(E, t, EM_ANYWHERE) || !E.grid.contains(t) || emRoute(E, t, EM_IN_GRID)) return;
   var holder = t.closest("[data-id]"), id = holder && holder.getAttribute("data-id"), n = id && E.byId[id];
   if (!n) return;
@@ -3353,7 +3514,7 @@ function emClick(E, e) {
 function emKey(E, e) {
   if (e.key !== "Escape") return;
   if (!E.pop.hidden) { emPopClose(E); e.stopPropagation(); return; }
-  if (E.v.pane) { emPaneHide(E); emHashWrite(E); e.stopPropagation(); return; }
+  if (E.v.pane) { emPaneClose(E); e.stopPropagation(); return; }
   if (E.v.full && !E.fig.hasAttribute("data-pk-fill")) emFull(E, false);
 }
 function emListen(E) {
@@ -3378,12 +3539,15 @@ function estateMap(fig, D) {
   emBuild(E);
   emListen(E);
   if (asked.s && E.order.indexOf(asked.s) !== -1) E.v.at = asked.s;
+  else if (asked.f && E.flows[asked.f]) E.v.at = E.order.filter(function (s) { return emLives(E.flows[asked.f], s); })[0] || E.v.at;
   emApplyGrouping(E);
   emFull(E, E.v.full);
   emRailShow(E, true);
   if (asked.f && E.flows[asked.f]) emPickFlow(E, asked.f);
   else emDraw(E);
   if (asked.n && E.byId[asked.n]) { emJump(E, asked.n); emBoxPane(E, asked.n, true); }
+  E.arriving = false;
+  emHashWrite(E);
   return E;
 }
 /* ── the flows, one at a time, as a sequence, on a page of their own ──────
@@ -3429,12 +3593,12 @@ function esBox(S, id) { return S.D.boxes[id] || { label: id }; }
 function esModel(fig, D) {
   D.states = D.states || [];
   D.flows = D.flows || [];
-  D.boxes = D.boxes || {};
+  D.boxes = emDict(D.boxes);
   var S = { fig: fig, D: D, T: D.text || {}, first: !estates.length, ident: fig.id || "pk-estate-" + (estates.length + 1),
-    order: D.states.map(function (s) { return s.id; }), flows: {}, prov: D.provenance || {}, log: D.changes || [],
+    order: D.states.map(function (s) { return s.id; }), flows: emDict(), prov: emDict(D.provenance), log: D.changes || [],
     meters: [], popFrom: null, mapHref: esLinkBase(fig, "data-em-map") };
   D.flows.forEach(function (f) { S.flows[f.id] = f; });
-  S.v = { at: S.order[0] || "", flow: null, sub: {}, full: fig.getAttribute("data-pk-fill") === "on", touched: false };
+  S.v = { at: S.order[0] || "", flow: null, sub: emDict(), full: fig.getAttribute("data-pk-fill") === "on", touched: false };
   return S;
 }
 function esFirst(S) {
@@ -3445,7 +3609,7 @@ function esFirst(S) {
 
 /* ── the controls ── */
 function esRail(S) {
-  var T = S.T, D = S.D, out = [];
+  var D = S.D, out = [];
   S.back = S.mapHref ? emMk("a", "pk-es-back", { text: "← " + emWord(S, "toMap") }) : null;
   out.push(emMk("div", "pk-em-top", null, [S.back, emMk("p", "pk-em-name", { text: D.title || "" }), emMk("p", "pk-em-lede", { text: emWord(S, "seqTitle") }),
     D.asof ? emMk("p", "pk-em-asof", { text: D.asof }) : null, emBtn("pk-em-tool", { "data-em": "fill", "aria-pressed": "false" })]));
@@ -3454,14 +3618,14 @@ function esRail(S) {
     return emBtn("pk-em-step", { "data-em-state": s.id, title: s.label || null }, [emMk("b", null, { text: s.short || s.label || s.id }), emMk("small", null, { text: s.when || "" })]);
   })));
   out.push(emMk("p", "pk-em-h", null, [emMk("label", null, { "for": S.ident + "-flow", text: emWord(S, "flows") })]));
-  out.push(emMk("select", null, { "data-em": "flow", id: S.ident + "-flow", "aria-label": emWord(S, "seqPick") }));
-  var ev = T.evidence || {};
-  out.push(emMk("div", "pk-em-legend", null, ["measured", "records", "inferred"].map(function (k) { return emMk("span", null, null, [emKeyLine(k), ev[k] || ""]); })));
+  out.push(emMk("select", null, { "data-em": "flow", id: S.ident + "-flow", title: emWord(S, "seqPick") || null }));
+  out.push(emMk("div", "pk-em-legend", null, emFlowKey(S, "pk-es-offline").map(function (r) { return emMk("span", null, null, r); })));
+  out.push(emUndrawn(S));
   out.push(emMk("p", "pk-em-hint", { text: emWord(S, "seqHint") + (S.mapHref ? " " + emWord(S, "seqHintMap") : "") }));
   return out;
 }
 function esFlowWords(S, f) {
-  return (f.integ ? "" : (f.kind ? f.kind + ": " : "")) + (f.label || f.id) + (esLives(f, S.v.at) ? "" : " (" + (S.T.notNow || "") + ")");
+  return emFlowName(S, f) + (esLives(f, S.v.at) ? "" : " (" + (S.T.notNow || "") + ")");
 }
 function esChoices(S) {
   var v = S.v, sel = emQ(S, "flow"), T = S.T;
@@ -3483,8 +3647,11 @@ function esChoices(S) {
 
 /* ── the drawing ── */
 function esHead(S, f) {
-  var T = S.T, out = [emMk("p", "pk-es-kind", { text: (f.kind ? f.kind + " · " : "") + (T.seqSteps || "") }),
-    emMk("p", "pk-es-title", { role: "heading", "aria-level": "2", text: f.label || f.id })];
+  var T = S.T, st = S.D.states[S.order.indexOf(S.v.at)] || {}, out = [
+    emMk("p", "pk-es-kind", { text: [f.kind, f.planned && T.tagPlanned, !(f.hops || []).some(function (h) { return h.loose; }) && T.seqSteps].filter(Boolean).join(" · ") }),
+    emMk("p", "pk-es-title", { role: "heading", "aria-level": "2", text: f.label || f.id }),
+    /* Paper has no controls beside it, so there the title says when. */
+    emMk("p", "pk-es-when", { text: emWord(S, "state") + ": " + [st.label || st.short || S.v.at, st.when].filter(Boolean).join(" · ") })];
   if (f.summary) out.push(emMk("p", "pk-es-sum", { text: f.summary }));
   if (!esLives(f, S.v.at)) out.push(emMk("p", "pk-es-note", { text: (T.flowNotNow || "").replace("{states}", esStates(S, f["in"] || [])) }));
   if (S.mapHref) {
@@ -3495,26 +3662,29 @@ function esHead(S, f) {
   return out;
 }
 /* A step's number, words (a link to its box on the map), evidence meter, and
- * for a step with steps inside, the control that opens them; once open, the
- * first step inside carries the control that closes them. */
-function esMsg(S, f, s) {
-  var hop = s.hop, T = S.T, at = s.num.split("."), owner = (f.hops || [])[+at[0] - 1], key = emHopKey(f, +at[0] - 1), drill = null;
-  if (owner && owner.sub && (at.length === 1 || at[1] === "1")) {
-    var open = at.length > 1;
-    drill = emBtn("pk-em-drill", { "data-drill": key, "aria-expanded": emTF(open),
-      text: open ? T.closeHop || "" : (T.openHop || "").replace("{n}", owner.sub.length) });
-  }
+ * for a step with steps inside, the control that opens and closes them. */
+function esMsg(S, f, s, where) {
+  var hop = s.hop;
   return [emMk("span", "pk-es-n", { text: s.num }),
-    esToMap(S, f, hop.node, "pk-es-ml", [hop.label || esBox(S, hop.node).label], T.toMapBox),
-    emMeter(S, hop.ev, hop.prov, hop.node, hop.seen), drill];
+    esToMap(S, f, hop.node, "pk-es-ml", [hop.label || esBox(S, hop.node).label], S.T.toMapBox),
+    emMeter(S, hop.ev, hop.prov, hop.node, hop.seen), hop.sub ? emDrill(S, f, s, where) : null];
+}
+/* A step is drawn as not there when the flow, its box, or the box it comes
+ * from is not there at the point in time chosen. */
+function esAway(S, f, s) {
+  return !esLives(f, S.v.at) || !esLives(esBox(S, s.hop.node), S.v.at) || !!(s.prev && !esLives(esBox(S, s.prev.hop.node), S.v.at));
 }
 function esDetail(S, hop) {
   return [hop.detail ? emMk("span", null, { text: hop.detail }) : null,
     hop.seen ? emMk("span", "pk-es-seen", { text: (S.T.seen || "") + ": " + hop.seen }) : null];
 }
 function esCanvas(S, f, steps) {
-  var cols = [], colOf = {}, at = S.v.at;
-  steps.forEach(function (s) { var id = s.hop.node; if (!(id in colOf)) { colOf[id] = cols.length; cols.push(id); } });
+  var cols = [], colOf = emDict(), at = S.v.at, away = !esLives(f, at);
+  /* In the order the path reaches them: the steps inside an open one come on the way to its own box. */
+  steps.slice().sort(function (a, b) { return a.i - b.i || (b.inner - a.inner) || a.j - b.j; }).forEach(function (s) {
+    var id = s.hop.node;
+    if (!(id in colOf)) { colOf[id] = cols.length; cols.push(id); }
+  });
   var n = cols.length, room = S.main.clientWidth - 36;
   var cw = Math.max(ES.min, Math.min(ES.max, Math.floor((room - (n - 1) * ES.gap) / Math.max(1, n))));
   var W = n * cw + (n - 1) * ES.gap, tall = 0;
@@ -3523,7 +3693,7 @@ function esCanvas(S, f, steps) {
   S.heads.style.width = S.body.style.width = W + "px";
   var heads = cols.map(function (id, i) {
     var box = esBox(S, id), off = !esLives(box, at);
-    var e = esToMap(S, f, id, "pk-es-col" + (off ? " pk-es-off" : ""), [emMk("span", "pk-em-ico", null, [emIcon(box.icon || "group")]),
+    var e = esToMap(S, f, id, "pk-es-col" + (off || away ? " pk-es-off" : ""), [emMk("span", "pk-em-ico", null, [emIcon(box.icon || "group")]),
       emMk("span", "pk-es-ct", null, [emMk("b", null, { text: box.label }), (box.place || box.kindLabel) ? emMk("span", "pk-es-cp", { text: box.place || box.kindLabel }) : null,
         off ? emMk("span", "pk-em-tag pk-em-t-gone", { text: S.T.notNow || "" }) : null])], S.T.toMapBox);
     e.setAttribute("data-node", id);
@@ -3536,18 +3706,18 @@ function esCanvas(S, f, steps) {
   heads.forEach(function (e) { e.style.height = tall + "px"; });
   S.heads.style.height = tall + "px";
   var y = 18, arrows = [];
-  steps.forEach(function (s, k) {
-    var hop = s.hop, b = colOf[hop.node], a = k ? colOf[steps[k - 1].hop.node] : b, ev = hop.ev || "records";
-    var off = !esLives(esBox(S, hop.node), at) || (k > 0 && !esLives(esBox(S, steps[k - 1].hop.node), at));
+  steps.forEach(function (s) {
+    var hop = s.hop, b = colOf[hop.node], a = s.prev ? colOf[s.prev.hop.node] : b, ev = emEv(hop.ev), off = esAway(S, f, s);
     var x1 = cx(a), x2 = cx(b), side = a === b, x = side ? x2 + 14 : Math.min(x1, x2) + 10;
     var w = side ? cw + ES.gap - 24 : Math.abs(x2 - x1) - 20;
-    var msg = emMk("div", "pk-es-msg " + ev + (off ? " pk-es-off" : ""), { "data-step": s.num, style: "left:" + x + "px;top:" + y + "px;width:" + w + "px" }, esMsg(S, f, s));
+    var msg = emMk("div", "pk-es-msg " + ev + (off ? " pk-es-off" : ""), { "data-step": s.key, style: "left:" + x + "px;top:" + y + "px;width:" + w + "px" }, esMsg(S, f, s, "c"));
     S.body.appendChild(msg);
     var ay = y + msg.offsetHeight + 6;
-    arrows.push({ x1: x1, x2: x2, y: ay, first: k === 0, side: side, ev: ev, off: off });
+    arrows.push({ x1: x1, x2: x2, y: ay, start: !s.prev, loose: s.loose, inner: s.inner, side: side, ev: ev, off: off });
     var det = esDetail(S, hop);
+    if (s.loose) det.unshift(emMk("span", "pk-es-loose", { text: emInitial(S.T.noOrder) }));
     y = ay + 12;
-    if (det[0] || det[1]) {
+    if (det.some(Boolean)) {
       var d = emMk("div", "pk-es-det", { style: "left:" + x + "px;top:" + (ay + 8) + "px;width:" + w + "px" }, det);
       S.body.appendChild(d);
       y = ay + 8 + d.offsetHeight + 8;
@@ -3561,46 +3731,50 @@ function esCanvas(S, f, steps) {
   });
   svg.appendChild(defs);
   cols.forEach(function (id, i) {
-    svg.appendChild(emMk("@line", "pk-es-life" + (esLives(esBox(S, id), at) ? "" : " pk-es-offline"), { x1: cx(i), y1: 0, x2: cx(i), y2: H }));
+    svg.appendChild(emMk("@line", "pk-es-life" + (esLives(esBox(S, id), at) && !away ? "" : " pk-es-offline"), { x1: cx(i), y1: 0, x2: cx(i), y2: H }));
   });
   arrows.forEach(function (r) {
     var cls = r.off ? "pk-es-offline" : r.ev, d;
-    if (r.first) { svg.appendChild(emMk("@circle", "pk-es-dot", { cx: r.x2, cy: r.y, r: 6 })); return; }
+    /* Where the path starts, a disc; where it passes through at no known step, a ring. */
+    if (r.start) { svg.appendChild(emMk("@circle", "pk-es-dot" + (r.loose ? " pk-es-pass" : "") + (r.off ? " pk-es-offline" : ""), { cx: r.x2, cy: r.y, r: 6 })); return; }
     if (r.side) d = "M" + r.x1 + " " + (r.y - 12) + " C" + (r.x1 + 46) + " " + (r.y - 12) + " " + (r.x1 + 46) + " " + r.y + " " + (r.x1 + 5) + " " + r.y;
-    else d = "M" + r.x1 + " " + r.y + " L" + (r.x2 + (r.x2 > r.x1 ? -5 : 5)) + " " + r.y;
+    else d = "M" + (r.x1 + (f.direction !== "both" ? 0 : r.x2 > r.x1 ? 5 : -5)) + " " + r.y + " L" + (r.x2 + (r.x2 > r.x1 ? -5 : 5)) + " " + r.y;
     emStroke(svg, d, "pk-em-halo", 6);
-    emStroke(svg, d, cls, 0, S.ident + "-a-" + cls);
+    emStroke(svg, d, cls, r.inner ? 1.8 : 0, emHeads(f, S.ident + "-a-" + cls));
   });
   S.body.style.height = H + "px";
   S.body.insertBefore(svg, S.body.firstChild);
   S.body.setAttribute("data-cols", String(n));
 }
 function esList(S, f, steps) {
-  var T = S.T, at = S.v.at, prev = null, list = emMk("ol", "pk-em-path");
+  var T = S.T, list = emMk("ol", "pk-em-path"), inner = null;
   steps.forEach(function (s) {
-    var hop = s.hop, off = !esLives(esBox(S, hop.node), at), here = esBox(S, hop.node).label;
-    var route = prev && prev !== hop.node ? esBox(S, prev).label + " → " + here : here;
-    list.appendChild(emMk("li", "pk-em-" + (hop.ev || "records") + (off ? " pk-es-off" : ""), { "data-step": s.num }, esMsg(S, f, s).concat([
-      emMk("div", "pk-em-d pk-es-route", { text: route + (off ? " · " + (T.notNow || "") : "") }),
-      hop.detail || hop.seen ? emMk("div", "pk-em-d", null, esDetail(S, hop)) : null])));
-    prev = hop.node;
+    var hop = s.hop, here = esBox(S, hop.node), gone = !esLives(here, S.v.at), say = [s.loose && T.noOrder, gone && T.notNow];
+    var route = s.prev && s.prev.hop.node !== hop.node ? esBox(S, s.prev.hop.node).label + emWay(f) + here.label : here.label;
+    var item = emMk("li", "pk-em-" + emEv(hop.ev) + (esAway(S, f, s) ? " pk-es-off" : ""), { "data-step": s.key }, esMsg(S, f, s, "l").concat([
+      emMk("div", "pk-em-d pk-es-route", { text: [route].concat(say).filter(Boolean).join(" · ") }),
+      hop.detail || hop.seen ? emMk("div", "pk-em-d", null, esDetail(S, hop)) : null,
+      emMk("div", "pk-em-d pk-es-ev", { text: emWord(S, "howWeKnow") + ": " + emEvWord(S, hop.ev) })]));
+    if (s.inner) { inner.appendChild(item); return; }
+    list.appendChild(item);
+    if (s.open) item.appendChild(inner = emMk("ol", "pk-em-path"));
   });
   return [emMk("p", "pk-em-ph3", { text: T.seqList || "" }), list];
 }
 function esDraw(S) {
-  var f = S.v.flow ? S.flows[S.v.flow] : null;
+  var f = S.v.flow ? S.flows[S.v.flow] : null, back = emFocusKey(S);
   emPopClose(S);
   S.meters = [];
   esChoices(S);
   [S.head, S.heads, S.body, S.list].forEach(function (e) { e.textContent = ""; });
   S.fig.classList.toggle("pk-es-has", !!f);
   if (!f) { S.head.appendChild(emMk("p", "pk-es-sum", { text: S.T.noFlows || "" })); esHashWrite(S); return; }
-  S.canvas.classList.toggle("pk-es-notnow", !esLives(f, S.v.at));
   emAdd(S.head, esHead(S, f));
   var steps = emSteps(S, f);
   esCanvas(S, f, steps);
   emAdd(S.list, esList(S, f, steps));
   esHashWrite(S);
+  emFocusBack(S, back);
 }
 function esHashWrite(S) {
   if (!S.first) return;
@@ -3669,7 +3843,7 @@ function estateSequence(fig, D) {
  * address. Until then a figure is marked pk-em-wait (its lists stay hidden on
  * a wide screen, so they do not flash before the diagram) and aria-busy. A
  * figure whose model cannot be opened (no DecompressionStream, or the data is
- * damaged) keeps its lists, which hold every fact, and says why above them,
+ * damaged) keeps its lists, which hold every box and flow, and says why above them,
  * in the words the page wrote for it. */
 function emData(script) {
   return new Promise(function (done) {

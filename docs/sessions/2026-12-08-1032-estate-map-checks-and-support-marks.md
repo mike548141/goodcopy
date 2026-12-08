@@ -16,12 +16,38 @@
   evidence), and one that runs the script's check on the other page's
   address in node.
 
+## The map and the sequences
+
+- **A support mark is worked out from the end of ordinary support**: `eol`,
+  else `eos`, not the sooner of the two. Existing maps change colour. Past
+  it, an extension held (`ext`) has a mark of its own, a square outline,
+  until its date; an extension on offer (`extOffer`) is named in the detail
+  and changes no mark. Every mark has a shape of its own, so none rests on
+  colour. `support_band` gives the same answer in Python, and one list of
+  cases is fed to both.
+- **`check_estate` refuses what would vanish from the drawing**, and
+  `estate_report` also names what draws with less than was written. The rules
+  are in a new file, `estatecheck.py`, with the keys each thing may carry.
+- **An integration with no box at an end is listed on both pages.**
+- **Direction and order can be both ways or not known**, and a step shows the
+  evidence the model holds for it. With none, it says "not known".
+- The rest is in the changelog: both marks on a box that changes and leaves,
+  gaps in a path, counts beside the integration lines, what finding says,
+  contrast, focus, long names, the lists' order and folds, and the README's
+  tables of the model.
+- **Weighed and not taken:** grading an extension held as supported, which
+  hides that ordinary support has ended; refusing a model with two boxes of
+  one id, since both are drawn and the second can be told by its place.
+- **Left as it is:** paper prints every fold of the lists open, not only
+  those open on screen; a flow's line can still cross a box between its ends.
+
 ## How it was checked
 
 - The test module, ruff and mypy, clean; the probe on the three estate
   examples, in Chromium and WebKit, in its four ways.
 - Each check was proved by breaking what it reads in a copy of the kit and
   seeing it fail.
+- Looked at by eye in light and dark, on a wide screen, a phone and paper.
 
 ## Owed
 

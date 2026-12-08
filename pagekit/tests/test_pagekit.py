@@ -6,6 +6,7 @@ The browser half is exercised by `tools/probe.py` in real engines.
 
 from __future__ import annotations
 
+import datetime as dt
 import inspect
 import json
 import re
@@ -949,8 +950,11 @@ def test_an_integration_whose_end_is_not_drawn_is_left_out_and_reported(capsys):
     model["integrations"].append({"id": "loose", "label": "Unplaced", "from": {"name": "A register row"}, "to": {"node": "shop"}})
     pm = kit.prepare_estate(model)
     assert [f["id"] for f in pm["flows"] if f.get("integ")] == ["int:feed", "int:back"]
-    assert pm["skipped"] == [{"id": "far", "why": "no box for its end: to partner"},
-                             {"id": "loose", "why": "no box for its end: from not given"}]
+    assert pm["skipped"] == [
+        {"id": "far", "why": "no box for its end: to partner", "label": "To a partner",
+         "from": {"name": "Shop", "drawn": True}, "to": {"name": "partner", "drawn": False}},
+        {"id": "loose", "why": "no box for its end: from not given", "label": "Unplaced",
+         "from": {"name": "A register row", "drawn": False}, "to": {"name": "Shop", "drawn": True}}]
     assert kit.check_estate(model) == ["os-z"], "left out, not refused"
     kit.estatemap(model)
     err = capsys.readouterr().err
@@ -1141,8 +1145,8 @@ def test_an_estate_map_lists_every_box_and_flow_for_scripting_off_and_print():
     pm = kit.prepare_estate(_estate())
     boxes = [b for b in _boxes_of(pm) if b.get("kind") != "layer"]
     for b in boxes:
-        assert f'<li><strong>{b.get("label") or b["id"]}</strong>' in lists, b["id"]
-    assert lists.count("<li><strong>") >= len(boxes)
+        assert f'<strong>{b.get("label") or b["id"]}</strong>' in lists, b["id"]
+    assert lists.count("<strong>") >= len(boxes)
     assert lists.index("<strong>East room</strong>") < lists.index("<strong>West room</strong>")
     assert "Base OS 9" in lists and "30 Jun 2031" in lists
     assert "An order" in lists and "<ol><li>Written</li></ol>" in lists
@@ -1308,8 +1312,218 @@ def test_the_sequence_lists_give_each_step_its_own_words_order_route_and_evidenc
 def test_an_integration_with_no_evidence_given_is_never_called_measured():
     pm = kit.prepare_estate(_estate())
     back = next(f for f in pm["flows"] if f["id"] == "int:back")
-    assert back["ev"] == "records" and {h["ev"] for h in back["hops"]} == {"records"}
-    assert "How we know: from documents" in _flow_lists(_seq_lists(_estate()), "int:back")
+    assert back["ev"] == "unknown" and {h["ev"] for h in back["hops"]} == {"unknown"}
+    lists = _flow_lists(_seq_lists(_estate()), "int:back")
+    assert "How we know: not known" in lists and "from documents" not in lists
+
+
+def test_a_step_takes_its_own_evidence_then_the_best_of_the_sources_it_cites():
+    model = _estate(provenance={"p1": {"title": "Survey", "ev": "measured"}, "p2": {"title": "Plan", "ev": "inferred"}, "p3": {"title": "Note"}})
+    model["flows"][0]["hops"] = [{"node": "shop", "ev": "records", "prov": ["p1"]}, {"node": "srv", "prov": ["p2", "p1"]},
+                                 {"node": "vm", "prov": ["p3"]}, {"node": "door", "sub": [{"node": "shop", "prov": ["p2"]}]}]
+    hops = kit.prepare_estate(model)["flows"][0]["hops"]
+    assert [h["ev"] for h in hops] == ["records", "measured", "unknown", "unknown"] and hops[3]["sub"][0]["ev"] == "inferred"
+
+
+def test_an_integration_s_ends_and_middle_steps_can_each_carry_their_own_evidence():
+    model = _estate()
+    model["integrations"][0].update({"from": {"node": "shop", "ev": "measured"},
+                                     "via": [{"node": "shop-api", "name": "The gate", "ev": "inferred"}, "srv"]})
+    hops = next(f for f in kit.prepare_estate(model)["flows"] if f["id"] == "int:feed")["hops"]
+    assert [(h["node"], h["ev"]) for h in hops] == [("shop", "measured"), ("shop-api", "inferred"), ("srv", "records"), ("west/agent", "records")]
+    assert hops[1]["label"] == "Through: The gate"
+
+
+def test_an_integration_can_go_both_ways_or_say_its_direction_or_order_is_not_known():
+    model = _estate()
+    model["integrations"][0].update(direction="both", order="unknown", planned=True)
+    model["integrations"][1]["direction"] = "unknown"
+    flows = {f["id"]: f for f in kit.prepare_estate(model)["flows"]}
+    feed, back, plain = flows["int:feed"], flows["int:back"], flows["order"]
+    assert (feed["direction"], feed["planned"], [bool(h.get("loose")) for h in feed["hops"]]) == ("both", True, [False, True, False])
+    assert feed["summary"] == "Data: stock levels. It goes both ways. The order it passes through things in is not recorded."
+    assert back["direction"] == "unknown" and back["summary"] == "Which way it goes is not recorded."
+    assert "direction" not in plain and not any("loose" in h for h in plain["hops"]), "one way, in the order given, unless it says"
+    lists = _seq_lists(model)
+    assert "(Shop ↔ Agent)" in _flow_lists(lists, "int:feed") and "(Shop API; order not recorded)" in _flow_lists(lists, "int:feed")
+    assert "(Agent — Shop)" in _flow_lists(lists, "int:back") and "→" not in _flow_lists(lists, "int:back")
+
+
+def test_an_integration_not_drawn_is_listed_on_both_pages_with_what_is_known_of_it():
+    model = _estate()
+    model["integrations"].append({"id": "far", "label": "To a <partner>", "from": {"node": "shop"}, "to": {"name": "A partner"},
+                                  "data": "orders", "direction": "both", "in_states": ["mid"], "planned": True})
+    row = ('<li><strong>To a &lt;partner&gt;</strong> <span class="pk-em-ltag">Planned</span>'
+           ' <span class="pk-em-lsub">(Shop ↔ A partner (no box))</span>'
+           '<span class="pk-em-lmeta">Data: orders. It goes both ways.</span><span class="pk-em-lmeta">Exists at: Midway</span></li>')
+    for fig, kind in ((kit.estatemap(model), "map"), (kit.estatemap_sequence(model), "sequence")):
+        assert "Integrations not drawn (1)" in fig and row in fig, kind
+        assert [g["id"] for g in kit.estate_data(fig, kind)["skipped"]] == ["far"], "the script has it too"
+    assert "Integrations not drawn" not in kit.estatemap(_estate())
+
+
+def _asks(**change):
+    """estate_report's errors and warnings for the small estate, changed."""
+    model = _estate()
+    for path, value in change.items():
+        at = model
+        *up, last = path.split("__")
+        for k in up:
+            at = at[int(k) if k.isdigit() else k]
+        at[int(last) if last.isdigit() else last] = value
+    got = kit.estate_report(model)
+    return "\n".join(got["errors"]), "\n".join(got["warnings"])
+
+
+@pytest.mark.parametrize(("change", "said"), [
+    ({"places__0__layers__host__0__in": ["now", "midd"]}, "box srv: exists at a point in time the model does not have: midd"),
+    ({"places__1__in": ["soon"]}, "place west: exists at a point in time the model does not have: soon"),
+    ({"places__1__layers": {"hosts": [{"id": "x"}]}}, "place west: its 1 boxes under 'hosts' have no layer of that id to be drawn in"),
+    ({"places__0__layers__host__1__perPlace": {"north": {}}}, "box agent: perPlace names no place: north"),
+    ({"places__0__layers__host__0__children__0__perPlace": {"west": {}}}, "box vm: perPlace is read only on a box directly in a layer"),
+    ({"places__1__layers": {}, "places__1__ground": [{"id": "gate"}], "places__0__layers__host__1__perPlace": {"east": {}}},
+     "place west: has ground boxes and no box in a layer"),
+    ({"places__0__band": "top"}, "place east: a band across the top has no card"),
+    ({"layers__3__within": "apps"}, "layer api: sits within a layer the model does not have: apps"),
+    ({"layers__2__within": "api"}, "layer app: sits within itself: app in api in app"),
+    ({"states__1__id": "now"}, "two states have the id now"),
+    ({"layers__1__id": "app"}, "two layers have the id app"),
+    ({"integrations__1__id": "feed"}, "two integrations have the id feed, so only one could be chosen"),
+    ({"flows__0__in": ["then"]}, "flow order: exists at a point in time the model does not have: then"),
+    ({"integrations__0__in_states": ["then"]}, "integration feed: exists at a point in time the model does not have: then"),
+    ({"integrations__0__via": ["nowhere"]}, "integration feed: hop 2 names no box: nowhere"),
+    ({"flows__0__hops__1__sub__0__node": "nowhere"}, "flow order: hop 2.1 names no box: nowhere"),
+    ({"places__0__layers__app__0__prov": ["p9"]}, "box shop: cites provenance with no entry: p9"),
+    ({"who_runs": {"shopp": {"by": "us"}}}, "who_runs names no box: shopp"),
+    ({"thresholds": {"amber": "soon"}}, "thresholds: amber is not a date: soon"),
+    ({"software__os-a__score": float("nan")}, "not a number: software.os-a.score"),
+])
+def test_a_model_that_would_draw_with_something_missing_is_refused(change, said):
+    errors, _ = _asks(**change)
+    assert said in errors
+    assert _asks()[0] == "", "the estate itself is sound"
+
+
+def test_check_estate_raises_with_every_error_and_a_page_is_not_built():
+    model = _estate(who_runs={"shopp": {"by": "us"}})
+    model["places"][1]["in"] = ["soon"]
+    for build in (kit.check_estate, kit.estatemap, kit.estatemap_sequence):
+        with pytest.raises(kit.EstateModelError) as got:
+            build(model)
+        assert len(str(got.value).split("\n")) == 2, "each one named, on a line of its own"
+
+
+@pytest.mark.parametrize(("change", "said"), [
+    ({"places__0__layers__app__0__labl": "Shop"}, "the map does not read 'labl' on a box (1 carries it)"),
+    ({"places__0__layers__app__0__alt": "x"}, "box shop: its alt names no box: x"),
+    ({"places__0__layers__app__0__envTag": "prod"}, "box shop: its envTag names no environment: prod"),
+    ({"places__0__layers__app__0__zone": "dmz"}, "box shop: its place has no zone dmz"),
+    ({"places__0__layers__app__0__chg": {"then": "x"}}, "box shop: changes at a point in time the model does not have: then"),
+    ({"places__0__layers__host__0__children__1__in": ["end"]}, "box old: exists at no point in time that what it sits in does"),
+    ({"geos": [{"id": "a", "places": ["east", "south"]}, {"id": "b", "places": ["east"]}]}, "geography a: names no place: south"),
+    ({"geos": [{"id": "a", "places": ["east"]}, {"id": "b", "places": ["east", "west"]}]},
+     "place east: in two of the model's geos, a and b; drawn in the first"),
+    ({"software__os-a__eol": "mid 2031"}, "software os-a: its eol is not a date, so it is read as not known: mid 2031"),
+    ({"integrations__0__ev": "certain"}, "integration feed: evidence 'certain' is not one of measured, records, inferred, unknown"),
+    ({"integrations__0__direction": "back"}, "integration feed: direction 'back' is not one of one, both, unknown"),
+    ({"who_runs__shop__by": "them"}, "who_runs shop: by 'them' is not one of us, supplier, shared"),
+    ({"changes": [{"when": "2030-05", "what": "x", "ids": ["gone"]}]}, "change 2030-05: names no box: gone"),
+    ({"places__0__groupings": {"app": {"use": {"groups": [{"id": "g", "members": ["shop", "barn"]}]}}}},
+     "place east: grouping use, group g names no box of that layer: barn"),
+])
+def test_what_would_draw_with_less_than_was_written_is_reported_and_drawn(change, said, capsys):
+    errors, warnings = _asks(**change)
+    assert said in warnings and errors == ""
+    assert "labl" not in _asks(places__0__layers__app__0___labl="Shop")[1], "a key with an underscore is the author's own"
+
+
+def test_the_report_names_boxes_of_one_id_and_a_path_through_what_is_not_there(capsys):
+    _, warnings = _asks()
+    assert "2 boxes have the id srv: what names it reaches the first, and the rest are drawn as srv~2" in warnings
+    assert "flow order: at end its path passes through what is not there then: step 2 (srv), 2.1 (vm)" in warnings
+    kit.estatemap(_estate())
+    err = capsys.readouterr().err
+    assert all(f"pagekit: estate map: {line}" in err for line in warnings.split("\n"))
+
+
+def test_a_renamed_box_never_takes_an_id_the_model_uses():
+    boxes = [{"id": "a"}, {"id": "a"}, {"id": "a~2"}, {"id": "a"}, {"id": 7}, {"id": "7"}]
+    pm = kit.prepare_estate(_estate(places=[{"id": "east", "layers": {"app": boxes}}], flows=[], integrations=[], who_runs={}))
+    ids = [c["id"] for c in pm["places"][0]["children"][0]["children"]]
+    assert ids == ["a", "a~3", "a~2", "a~4", "7", "7~2"] and len(set(ids)) == len(ids)
+
+
+def test_a_layer_within_a_layer_within_a_layer_folds_into_both_wherever_the_boxes_are():
+    layers = [{"id": "app"}, {"id": "api", "within": "app"}, {"id": "job", "within": "api"}]
+    def shape(n):
+        return [n["id"], *[shape(c) for c in n.get("children") or []]]
+    def tree(**given):
+        model = _estate(layers=layers, places=[{"id": "p", "layers": given}], flows=[], integrations=[], who_runs={})
+        return shape(kit.prepare_estate(model)["places"][0])
+    assert tree(app=[{"id": "a"}], api=[{"id": "b"}], job=[{"id": "c"}]) == ["p", ["p:app", ["p:api", ["p:job", ["c"]], ["b"]], ["a"]]]
+    assert tree(job=[{"id": "c"}]) == ["p", ["p:app", ["p:api", ["p:job", ["c"]]]]], "the layers between are made"
+
+
+def test_a_copy_s_alt_follows_the_box_copied_beside_it():
+    host = {"id": "h", "perPlace": {"east": {}, "west": {}}, "children": [{"id": "g", "alt": "app1"}, {"id": "g2", "alt": "g"}]}
+    app = {"id": "app1", "perPlace": {"east": {}, "west": {}}}
+    model = _estate(places=[{"id": "east", "layers": {"host": [host], "app": [app]}}, {"id": "west"}], flows=[], integrations=[], who_runs={})
+    alts = {b["id"]: b["alt"] for b in _boxes_of(kit.prepare_estate(model)) if b.get("alt")}
+    assert alts == {"east/g": "east/app1", "east/g2": "east/g", "west/g": "west/app1", "west/g2": "west/g"}
+
+
+def test_the_lists_open_for_a_small_map_and_fold_for_a_large_one():
+    from pagekit.estatemap import LIST_OPEN
+    assert "<details open><summary><strong>East room</strong>" in kit.estatemap(_estate())
+    many = _estate()
+    many["places"][1]["layers"]["app"] = [{"id": f"b{i}"} for i in range(LIST_OPEN)]
+    lists = kit.estatemap(many).split('<div class="pk-em-list">')[1]
+    assert "<details><summary><strong>East room</strong>" in lists and "<details open>" not in lists
+
+
+def test_the_lists_open_with_what_the_map_says_of_itself_and_keep_what_is_to_be_confirmed():
+    model = _estate(about="What it covers.", limits=["No phones."], sources=["A survey."])
+    model["places"][0]["layers"]["app"][0]["open_q"] = ["Which version?"]
+    lists = kit.estatemap(model).split('<div class="pk-em-list">')[1]
+    heads = [lists.index(x) for x in ("What it covers.", "No phones.", "A survey.", "Every box in the diagram")]
+    assert heads == sorted(heads)
+    assert "To confirm: Which version?" in _listed(lists, "Shop")
+
+
+SUPPORT = [   # an entry, then its mark with a red date of 2031-06-30 and an amber one of 2033-06-30
+    ({"eol": "2031-01-31"}, "red"), ({"eos": "2031-01-31"}, "red"), ({"eol": "2031-06-30"}, "red"), ({"eol": "2031-07-01"}, "amber"),
+    ({"eos": "2029-01-01", "eol": "2036-01-01"}, "ok"), ({"eos": "2036-01-01", "eol": "2029-01-01"}, "red"),
+    ({"eol": "2031-01-31", "ext": "2034-01-31"}, "ext"), ({"eol": "2031-01-31", "ext": "2031-06-30"}, "red"),
+    ({"eol": "2031-01-31", "extOffer": "2034-01-31"}, "red"), ({"eol": "2032-01-31", "ext": "2034-01-31"}, "amber"),
+    ({"eol": "2036-01-01", "extOffer": "2039-01-01"}, "ok"), ({"ext": "2034-01-31"}, "unknown"), ({}, "unknown"), (None, "unknown"),
+    ({"eol": "2033"}, "amber"), ({"eol": "2033-07"}, "ok"), ({"eol": "soon"}, "unknown"), ({"eol": "2031-02-30"}, "unknown"),
+    ({"eol": "2031-1-5"}, "red"), ({"eol": "31-01-2031"}, "unknown"), ({"eol": "soon", "eos": "2036-01-01"}, "unknown"),
+    ({"eol": "2031-01-31", "ext": "a year"}, "red"), ({"eol": 2036}, "ok")]
+
+
+def test_the_mark_a_support_date_gets_is_the_same_in_the_page_and_in_python():
+    th = {"red": "2031-06-30", "amber": "2033-06-30"}
+    assert [kit.support_band(e, th) for e, _ in SUPPORT] == [band for _, band in SUPPORT]
+    got = _in_node(["emDayNum", "emSwBand"], f"""(function () {{ var all = {json.dumps([e for e, _ in SUPPORT])};
+        var E = {{ D: {{ software: all }}, cut: {{ red: emDayNum("{th['red']}"), amber: emDayNum("{th['amber']}") }} }};
+        return all.map(function (_, i) {{ return emSwBand(E, i); }}); }})()""")
+    assert got == [band for _, band in SUPPORT]
+
+
+def test_the_red_date_moves_with_the_reading_day_unless_it_is_given():
+    day = dt.date(2030, 1, 31)
+    assert kit.support_band({"eol": "2031-01-31"}, today=day) == "red", "twelve months on"
+    assert kit.support_band({"eol": "2031-02-01"}, today=day) == "amber"
+    assert kit.support_band({"eol": "2033-01-31"}, today=day) == "ok", "two years past the red date"
+    assert kit.support_band({"eol": "2030-02-28"}, {"redWindowMonths": 0}, today=day) == "amber"
+    with pytest.raises(kit.EstateModelError):
+        kit.support_band({"eol": "2030-02-28"}, {"red": "soon"})
+
+
+def test_a_key_that_is_a_word_of_the_script_s_own_is_only_a_key():
+    got = _in_node(["emDict", "emOf"], "['constructor', '__proto__', 'a'].map(function (k) { "
+                                       "return [emDict({ a: 1 })[k] === undefined, emOf({ a: 1 }, k) === undefined]; })")
+    assert got == [[True, True], [True, True], [False, False]]
 
 
 def _in_node(names, code):

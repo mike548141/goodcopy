@@ -151,3 +151,59 @@
   a figure that fills the window before it tests the page beneath.
   `examples/estate_table.py` builds such a page: a map that fills the window,
   then a table with a defined term.
+- **Estate maps: existing maps change colour.** A support mark is now worked
+  out from the end of ordinary support: `eol` (the last day security fixes
+  reach everyone), or `eos` (the last day of full support) where there is no
+  `eol`. It took the sooner of the two, so a product still getting security
+  fixes was marked as if it were out. Where ordinary support has ended and an
+  extension you hold (`ext`) runs past the red date, the box has a mark of
+  its own, a square, on its i, on the arrow for what is inside, on headings,
+  in the key and in its detail (`thresholds.extText`). An extension that
+  could be bought goes in `extOffer` and `extOfferNote`: it is named in the
+  detail and never changes a mark. The marks differ in shape as well as
+  colour. `support_band(entry, thresholds)` gives the same answer in Python,
+  for a table beside the map.
+- **`check_estate` refuses a model that would draw with something missing**:
+  an `in` naming a point in time the model does not have, boxes under a layer
+  it does not have, `perPlace` naming no place or written where it is not
+  read, `ground` boxes of a band or of a place with no box in a layer, two
+  states, layers, flows or integrations of one id, a layer within itself or
+  within none, a threshold that is not a date, and a value that is not a
+  number, besides what it refused before. These built before, with the thing
+  left out. `estate_report` gives the same errors as a list, and warnings for
+  what draws with less than was written (keys the map does not read among
+  them), which are named on stderr when a page is built.
+- **An integration that cannot be drawn is listed on the page.** Both the map
+  and the page of sequences list, under "Integrations not drawn", each one
+  with no box at an end, with the names of its ends and what it moves.
+- **An integration or a flow can go both ways, or say what is not known**:
+  `direction` (`one`, `both`, `unknown`) and `order` (`given`, `unknown`), and
+  `planned`. Each end and each `via` of an integration can carry its own
+  `ev`, and a `via` can be `{"node", "name", "ev"}`. **A step with no evidence
+  of its own now reads "not known"**, unless it cites sources that say; it
+  read "from documents".
+- Estate maps: a box that arrives or leaves and also changes shows both marks;
+  a path through something not there at that point has a dotted line across
+  the gap; a line for several integrations is styled as the least sure of
+  them, and a line under the control counts those on a line, those folded
+  inside one box and those with an end not there; lines between boxes of one
+  row pass over them, not through their names. Finding says how many were
+  found or at which other points in time, and reaches places and what is on
+  their cards. What stands back while a flow is drawn keeps the contrast of
+  its words. Long names wrap. A section with no label is named by its
+  environment, a band's place opens its own detail, and one zone is labelled.
+- Estate maps: layers fold inside each other to any depth; a renamed box never
+  takes an id the model uses; a copy's `alt` follows the box copied beside it;
+  a place in two geographies is drawn once. A key or an address that is one of
+  the script's own words (`constructor`) is only a key.
+- Estate maps, for the keyboard and for paper: closing a detail puts the focus
+  back on its box, and opening the steps inside a step keeps it. The lists
+  begin with what the map says of itself, its limits and its sources, keep
+  each box's open questions, and fold to places, layers and flows on a map of
+  more than eighty boxes. The steps inside a step are listed under it. On
+  paper a sequence says its point in time and how each step is known. Folding
+  every section of a page leaves an estate map alone.
+- Estate maps: a link out of a detail sends no referrer and, in a viewer's
+  frame, shows its address to copy. The map's address keeps the box a link
+  opened it at.
+- The README sets out the estate map's model key by key.

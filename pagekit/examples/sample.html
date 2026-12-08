@@ -770,6 +770,7 @@ function idFor(el, hint) {
   return el.id;
 }
 var OUTSIDE = ".pk-panel, .pk-float, .pk-partnav, .pk-tablist, .pk-pane, .pk-copymenu, .pk-toast, nav, header, footer, figure, .pane, .toolbar, script, style";
+var FOLD_OFF = ".pk-panel, .pk-estate";
 var NAV_OFF = '[data-pk-nav="off"]', FIND_OFF = '[data-pk-find="off"]';
 function gather() {
   if (parts.length >= 2) {
@@ -873,12 +874,12 @@ function buildPanel() {
   top.appendChild(box);
   var tools = el("div", "pk-tools");
   var folds = doc.querySelectorAll("details");
-  if ([].some.call(folds, function (d) { return !d.closest(".pk-panel"); })) {
+  if ([].some.call(folds, function (d) { return !d.closest(FOLD_OFF); })) {
     foldBtn = el("button", "pk-tool pk-foldall");
     foldBtn.type = "button";
     foldBtn.addEventListener("click", function () {
       var open = !allFoldsOpen();
-      each(doc.querySelectorAll("details"), function (d) { if (!d.closest(".pk-panel")) d.open = open; });
+      each(doc.querySelectorAll("details"), function (d) { if (!d.closest(FOLD_OFF)) d.open = open; });
       foldLabel();
     });
     tools.appendChild(foldBtn);
@@ -1000,7 +1001,7 @@ function drawer(on) {
   if (on && query) try { query.focus({ preventScroll: true }); } catch (e) {}
 }
 function allFoldsOpen() {
-  return ![].some.call(doc.querySelectorAll("details"), function (d) { return !d.open && !d.closest(".pk-panel"); });
+  return ![].some.call(doc.querySelectorAll("details"), function (d) { return !d.open && !d.closest(FOLD_OFF); });
 }
 function foldLabel() {
   if (!foldBtn) return;
