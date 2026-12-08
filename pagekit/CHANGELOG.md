@@ -217,3 +217,6 @@
   the lists; `estate_support(model)` gives it in Python. A `who_runs` entry
   can say `only: true`, which keeps it to the box it names; without it, it
   passes down as before.
+- Estate maps: the script and the Python hold the address that links a map
+  and its page of sequences to one rule (relative, or http or https; no `#`,
+  no spaces and no control characters), and one test feeds both the same list.

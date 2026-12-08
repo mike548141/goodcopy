@@ -3581,9 +3581,12 @@ function estateMap(fig, D) {
  * allows, then the same steps as a list (which is what a phone and paper
  * show). A link to the map carries the map's own address (s, f and n). */
 var ES = { min: 170, max: 250, gap: 22 };
+/* The other page's address, held to the rule of _link_base in estatemap.py:
+ * one test feeds both the same list. */
 function esLinkBase(fig, attr) {
-  var b = fig.getAttribute(attr) || "";
-  return b && b.indexOf("#") === -1 && !/^\s*[a-z][a-z0-9+.-]*:/i.test(b.replace(/^https?:/i, "")) ? b : "";
+  var b = fig.getAttribute(attr) || "", scheme = /^[a-z][a-z0-9+.-]*:/i.exec(b);
+  if (/[#\s\u0000-\u001f\u007f-\u009f\ufeff]/.test(b)) return "";
+  return !scheme || /^https?:$/i.test(scheme[0]) ? b : "";
 }
 function esHref(base, view) {
   var bits = [];

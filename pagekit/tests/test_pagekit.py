@@ -1637,11 +1637,29 @@ def _in_node(names, code):
     return json.loads(out.stdout)
 
 
-def test_the_script_reads_the_other_page_s_address_through_its_own_check():
-    given = ["map.html", "../maps/map.html?v=2", "https://example.org/map.html", "javascript:void(0)", "data:text/html,x", "map.html#top"]
-    got = _in_node(["esLinkBase"], f"{json.dumps(given)}.map(function (b) {{ "
-                                   "return esLinkBase({ getAttribute: function () { return b; } }, 'data-em-map'); })")
-    assert got == given[:3] + ["", "", ""]
+PLAIN = ["map.html", "../maps/map.html?v=2", "https://example.org/map.html", "HTTP://example.org/", "a%20map.html", "maps/a:b.html",
+         "k\u00e4rte.html", "./x:y", "?v=2", "/maps/"]
+#: What both refuse: a #, white space and control characters, then other schemes.
+NOT_PLAIN = [a[:at] + c + a[at:] for c in (*map(chr, range(0x21)), *map(chr, range(0x7F, 0xA1)), *"#\u1680\u2000\u2028\u2029\u202f\u205f\u3000\ufeff")
+             for a, at in (("map.html", 0), ("map.html", 3), ("map.html", 8), ("other:x", 0), ("other:x", 3))]
+NOT_PLAIN += ["other:x", "OTHER:x", "data:text/plain,x", "file:map.html", "blob:x", "a+b-c.d:x", "httpx:x", "https2:x"]
+
+
+def test_both_checks_of_the_other_page_s_address_allow_and_refuse_the_same():
+    from pagekit.estatemap import _link_base
+
+    def python(b):
+        try:
+            return _link_base(b, "map_href") or ""
+        except ValueError:
+            return ""
+    given = PLAIN + NOT_PLAIN
+    want = PLAIN + [""] * len(NOT_PLAIN)
+    assert [python(b) for b in given] == want
+    ask = f"{json.dumps(given)}.map(function (b) {{ return esLinkBase({{ getAttribute: function () {{ return b; }} }}, 'data-em-map'); }})"
+    assert _in_node(["esLinkBase"], ask) == want
+    kinds = _in_node(["esLinkBase"], f"{json.dumps(PLAIN)}.map(function (b) {{ return new URL(b, 'https://example.org/a/').protocol; }})")
+    assert set(kinds) == {"http:", "https:"}, "as a browser reads what both allow"
 
 
 def test_the_estate_table_page_opens_filled_with_its_first_term_in_the_lists(tmp_path):

@@ -1014,6 +1014,10 @@ def estatemap_page(model: Mapping[str, Any], *, src_prov: SrcProv | None = None,
 
 # ── a page of the flows, each drawn as a sequence ───────────────────────────
 
+#: What the address of the other page may not hold, and how one names its
+#: scheme. The script holds the same rule (esLinkBase in kit.js), and one test
+#: feeds both the same list.
+_NOT_PLAIN = re.compile(r"[#\s\x00-\x1f\x7f-\x9f\ufeff]")
 _SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 
 
@@ -1023,7 +1027,7 @@ def _link_base(href: str | None, name: str) -> str | None:
     if not href:
         return None
     href = str(href)
-    if "#" in href or any(c.isspace() or ord(c) < 32 for c in href):
+    if _NOT_PLAIN.search(href):
         raise ValueError(f"{name} must have no '#', spaces or control characters: {href!r}")
     m = _SCHEME.match(href)
     if m and m.group(0).lower() not in ("http:", "https:"):

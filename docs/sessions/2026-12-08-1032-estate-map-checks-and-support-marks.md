@@ -55,6 +55,12 @@
 - **In the overlay a box's support goes before who runs it**, coloured by the
   kind of its first supporter.
 
+## The address between the two pages
+
+- The script's check and the Python check of the other page's address now
+  follow one rule, written the same way in both, and one test feeds both the
+  same list.
+
 ## How it was checked
 
 - The test module, ruff and mypy, clean; the probe on the three estate
