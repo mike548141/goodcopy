@@ -426,6 +426,7 @@ button.pk-inpane { font: inherit; color: var(--pk-accent); background: none; bor
   --em-c1: var(--brand, #3d5a80); --em-c2: var(--accent, #5f7f3a); --em-c3: var(--attn, #a4461c);
   --em-c4: var(--info, #2b5c8a); --em-c5: var(--brand-2, #293241); --em-c6: var(--warn, #8a5a00);
   --em-run-us: var(--ok, #2f6f3e); --em-run-supplier: var(--attn-text, #a4461c); --em-run-shared: var(--info, #2b5c8a);
+  --em-run-maker: var(--em-ink); --em-run-unknown: var(--em-unk);
   --em-ctl-w: 290px; --em-panel-w: 420px; --em-col-w: 300px; --em-col-min: 200px; --em-zone-w: 220px; --em-lab-w: 176px;
   position: relative; margin: .5rem 0 1.25rem; }
 .pk-em-cap { margin: 0 0 .5rem; color: var(--em-muted); }
@@ -494,6 +495,9 @@ html.pk-em-fill, html.pk-em-fill body { overflow: hidden; }
 .pk-em-swatch { display: inline-block; width: 22px; height: 12px; border: 2px solid var(--em-run-us); border-radius: 3px; }
 .pk-em-swatch.pk-em-run-supplier { border-color: var(--em-run-supplier); border-style: dashed; }
 .pk-em-swatch.pk-em-run-shared { border-color: var(--em-run-shared); border-style: dotted; }
+.pk-em-swatch.pk-em-run-maker { border: 4px double var(--em-run-maker); }
+.pk-em-swatch.pk-em-run-unknown { border: 1.5px dashed var(--em-run-unknown); background: var(--em-surface-2); }
+.pk-em-swatch.pk-em-run-none { border-color: transparent; }
 /* the grid */
 .pk-em-main { flex: 1 1 auto; min-width: 0; overflow: auto; position: relative; }
 .pk-em-state { position: sticky; left: 0; top: 0; z-index: 8; display: flex; align-items: center; gap: 10px; padding: 7px 14px 7px 8px;
@@ -620,9 +624,17 @@ html.pk-em-fill, html.pk-em-fill body { overflow: hidden; }
 .pk-em-runby.pk-em-run-us { color: var(--em-run-us); }
 .pk-em-runby.pk-em-run-supplier { color: var(--em-run-supplier); }
 .pk-em-runby.pk-em-run-shared { color: var(--em-run-shared); }
+.pk-em-runby.pk-em-run-maker { color: var(--em-run-maker); }
+.pk-em-runby:is(.pk-em-run-unknown, .pk-em-run-none) { color: var(--em-muted); font-style: italic; }
 .pk-em-who :is(.pk-em-cell, .pk-em-node, .pk-em-place).pk-em-run-us { border: 1.5px solid var(--em-run-us); }
 .pk-em-who :is(.pk-em-cell, .pk-em-node, .pk-em-place).pk-em-run-supplier { border: 1.5px dashed var(--em-run-supplier); }
 .pk-em-who :is(.pk-em-cell, .pk-em-node, .pk-em-place).pk-em-run-shared { border: 1.5px dotted var(--em-run-shared); }
+.pk-em-who :is(.pk-em-cell, .pk-em-node, .pk-em-place).pk-em-run-maker { border: 4px double var(--em-run-maker); }
+.pk-em-who :is(.pk-em-cell, .pk-em-node, .pk-em-place).pk-em-run-unknown { border: 1.5px dashed var(--em-run-unknown); background: var(--em-surface-2); }
+.pk-em-supby { margin-bottom: 2px; }
+.pk-em-tiers { margin: 0 0 8px; padding: 0; list-style: none; }
+.pk-em-tiers li { margin: 0 0 2px; }
+.pk-em-list li > i, .pk-em-list details > i { display: block; font-size: .92em; font-style: normal; color: var(--em-muted); }
 /* flows and integrations, drawn over the grid */
 .pk-em-flowlayer { position: absolute; left: 0; top: 0; z-index: 5; overflow: visible; pointer-events: none; }
 .pk-em-integlayer { z-index: 4; }

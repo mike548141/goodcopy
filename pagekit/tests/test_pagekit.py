@@ -1520,6 +1520,102 @@ def test_the_red_date_moves_with_the_reading_day_unless_it_is_given():
         kit.support_band({"eol": "2030-02-28"}, {"red": "soon"})
 
 
+def _supported(**more):
+    desk = [{"tier": "Tier 1", "name": "Desk", "kind": "us"}, {"tier": "Tier 2", "name": "Fixers", "kind": "supplier", "prov": ["p1"]}]
+    return _estate(**{"support_answers": {"usual": desk, "who-knows": "unknown"},
+                      "supported_by": {"srv": "usual", "shop": "who-knows", "door": "none"}, **more})
+
+
+def test_a_box_has_its_own_support_and_passes_none_of_it_down():
+    got = kit.estate_support(_supported())
+    assert set(got) == {"srv", "shop", "door"}, "nothing for the boxes inside them"
+    assert got["srv"]["kind"] == "us" and [(s["tier"], s["name"], s.get("ev")) for s in got["srv"]["by"]] == [
+        ("Tier 1", "Desk", None), ("Tier 2", "Fixers", "measured")], "in tier order, the evidence that of the source cited"
+    assert got["shop"] == {"kind": "unknown", "by": []} and got["door"] == {"kind": "none", "by": []}
+    assert kit.estate_support(kit.prepare_estate(_supported())) == got and kit.estate_support(_estate()) == {}
+
+
+def test_the_script_passes_no_support_down_and_colours_by_the_first_tier():
+    got = _in_node(["emOwner", "emSupport", "emRunClass"], """(function () {
+        var E = { byId: { a: { id: "a", run: { by: "us" } }, b: { id: "b", sup: "x" }, c: { id: "c" }, d: { id: "d", sup: "unknown" } },
+                  parent: { b: "a", c: "b", d: "b" }, answers: { x: [{ name: "P", kind: "supplier" }, { name: "Q", kind: "maker" }] } };
+        return ["b", "c", "d"].map(function (id) { var n = E.byId[id], cls = [];
+            emRunClass(E, n, cls); return [(emSupport(E, n) || {}).kind || "", cls.join()]; });
+    })()""")
+    assert got == [["supplier", "pk-em-run-supplier"], ["", "pk-em-run-us"], ["unknown", "pk-em-run-unknown"]]
+
+
+def test_a_box_s_own_answer_goes_before_the_model_s_entry_for_it():
+    model = _supported()
+    model["places"][0]["layers"]["app"][0]["supported_by"] = [{"name": "Shopkeepers"}]
+    assert kit.estate_support(model)["shop"] == {"kind": "", "by": [{"name": "Shopkeepers"}]}
+
+
+def test_the_same_thing_drawn_elsewhere_has_the_support_of_the_thing():
+    model = _supported(supported_by={"shop": "usual"})
+    model["places"][0]["layers"]["host"][0]["children"][0]["alt"] = "shop"
+    assert kit.estate_support(model)["vm"] == kit.estate_support(model)["shop"], "the copy names the thing"
+    model["supported_by"] = {"vm": "usual"}
+    assert kit.estate_support(model)["shop"]["kind"] == "us", "the thing is named by its copy"
+    model["supported_by"] = {"vm": "usual", "shop": "unknown"}
+    assert kit.estate_support(model)["shop"]["kind"] == "unknown", "its own answer first"
+
+
+def test_an_answer_is_carried_once_however_many_boxes_give_it():
+    boxes = [{"id": f"b{i}", "supported_by": "usual" if i % 2 else [{"name": "Crew", "kind": "us", "source": {"title": "A list", "date": "2030-01"}}]}
+             for i in range(40)]
+    model = _supported(places=[{"id": "east", "layers": {"app": boxes}}], supported_by={}, flows=[], integrations=[], who_runs={})
+    pm = kit.prepare_estate(model)
+    assert list(pm["support_answers"]) == ["answer-1", "usual"] and "supported_by" not in pm
+    assert {b["sup"] for b in _boxes_of(pm) if b.get("sup")} == {"answer-1", "usual"} and not any("supported_by" in b for b in _boxes_of(pm))
+    cited = pm["support_answers"]["answer-1"][0]["prov"]
+    assert [pm["provenance"][p] for p in cited] == [{"title": "A list", "when": "2030-01"}]
+    assert json.dumps(kit.estate_data(kit.estatemap(model))).count("Crew") == 1
+
+
+def test_the_lists_say_who_supports_a_box():
+    lists = kit.estatemap(_supported()).split('<div class="pk-em-list">')[1]
+    assert "Supported by: Tier 1: Desk (our team); Tier 2: Fixers (supplier)" in _listed(lists, "Server")
+    assert "Support not known" in _listed(lists, "Shop") and "Nothing to support" in _listed(lists, "Door")
+    assert "upport" not in _listed(lists, "Guest"), "nothing from the server it sits in"
+    assert "Who supports what" not in lists
+
+
+def test_the_lists_write_an_answer_many_boxes_give_once_and_number_it():
+    from pagekit.estatemap import SUPPORT_OFTEN
+    model = _supported(flows=[], integrations=[], who_runs={}, supported_by={})
+    model["places"] = [{"id": "east", "layers": {"app": [{"id": f"b{i}", "supported_by": "usual"} for i in range(SUPPORT_OFTEN + 1)]}}]
+    lists = kit.estatemap(model).split('<div class="pk-em-list">')[1]
+    assert lists.count("Fixers") == 1 and lists.index("<li><strong>Support 1</strong> Supported by: Tier 1: Desk") < lists.index("Every box")
+    assert "<i>Support 1</i>" in _listed(lists, "b3")
+
+
+def test_an_entry_for_who_runs_one_box_only_does_not_pass_down():
+    tree = ('{ a: { id: "a", run: { by: "us" } }, b: { id: "b", run: { by: "supplier", only: true } }, c: { id: "c" } }')
+    got = _in_node(["emOwner"], f"""(function () {{ var E = {{ byId: {tree}, parent: {{ b: "a", c: "b" }} }};
+        return ["a", "b", "c"].map(function (id) {{ return emOwner(E, E.byId[id]).by; }}); }})()""")
+    assert got == ["us", "supplier", "us"]
+    pm = kit.prepare_estate(_estate(who_runs={"east": {"by": "us", "only": True}}))
+    assert pm["places"][0]["run"] == {"by": "us", "only": True}
+
+
+@pytest.mark.parametrize(("more", "error", "warning"), [
+    ({"supported_by": {"shopp": "usual"}}, "supported_by names no box: shopp", ""),
+    ({"supported_by": {"shop": "usuall"}}, "supported_by shop: names no answer in support_answers: 'usuall'", "given by no box: usual, who-knows"),
+    ({"supported_by": {"shop": []}}, "supported_by shop: gives no supporter: list them, or write unknown or none", ""),
+    ({"supported_by": {"shop": [{"name": " ", "kind": "us"}]}}, "supported_by shop: a supporter has no name", ""),
+    ({"support_answers": {"none": "unknown"}, "supported_by": {}}, "none is a word of its own", ""),
+    ({"supported_by": {"shop": [{"name": "A", "kind": "us", "prov": ["p9"]}]}}, "support answer answer-1: cites provenance with no entry: p9", ""),
+    ({"supported_by": {"shop": [{"tier": "One", "name": "A", "kind": "us"}, {"tier": "One", "name": "B", "kind": "us"}]}}, "",
+     "supported_by shop: two supporters are both One"),
+    ({"supported_by": {"shop": [{"name": "A"}]}}, "", "supported_by shop, A: kind 'not given' is not one of us, supplier, maker"),
+])
+def test_support_that_cannot_be_shown_is_refused_and_what_looks_wrong_is_reported(more, error, warning):
+    got = kit.estate_report(_supported(**more))
+    assert (any(error in e for e in got["errors"]) if error else not got["errors"]) and (not warning or any(warning in w for w in got["warnings"]))
+    assert not kit.estate_report(_supported())["errors"]
+
+
 def test_a_key_that_is_a_word_of_the_script_s_own_is_only_a_key():
     got = _in_node(["emDict", "emOf"], "['constructor', '__proto__', 'a'].map(function (k) { "
                                        "return [emDict({ a: 1 })[k] === undefined, emOf({ a: 1 }, k) === undefined]; })")

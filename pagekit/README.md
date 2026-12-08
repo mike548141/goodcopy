@@ -387,7 +387,8 @@ A key starting with an underscore is yours and is never read or reported.
 | `places` | The columns, below |
 | `software`, `thresholds` | Support dates, below |
 | `provenance` | By id: `title`, `ev`, `when`, `by`, `link`, `where` (shown when there is no link), `history` (a list of `{"when", "what"}`) |
-| `who_runs` | By box id: `by` (`us`, `supplier` or `shared`), `who`, `ev`. It holds for everything inside that box which has no entry of its own |
+| `who_runs` | By box id: `by` (`us`, `supplier` or `shared`), `who`, `ev`. It holds for everything inside that box which has no entry of its own, unless it says `only: true`, which keeps it to that box |
+| `supported_by`, `support_answers` | Who supports each thing, below |
 | `changes` | A list of `when`, `what`, `ids` (the boxes it touched) |
 | `flows`, `integrations` | Below |
 | `text` | Any word the diagram shows, over the English of `DEFAULT_TEXT` |
@@ -403,6 +404,7 @@ A key starting with an underscore is yours and is never read or reported.
 | `about`, `url`, `urlText`, `kindLabel` | A product's description and page; the small line over its name in its detail |
 | `sw` | Ids in `software` |
 | `prov`, `src`, `ev` | Ids in `provenance`; names of sources, which `src_prov` turns into such ids; the strength of evidence for the box |
+| `supported_by` | Who supports this box, below |
 | `open_q` | Questions still to confirm, in its detail and in the lists |
 | `alt`, `view` | The same thing drawn elsewhere, by id; `physical` or `logical` words the link each way |
 | `minor`, `logical`, `planned`, `off` | How it is drawn: quieter, as a container only, dashed, as switched off |
@@ -447,6 +449,49 @@ first three marks inside. `support_band(entry, thresholds)` gives the same
 answer in Python (`red`, `ext`, `amber`, `ok`, `unknown`), for a table beside
 the map.
 
+**Who supports a thing.** A box has its own answer or none: unlike
+`who_runs`, nothing passes down to what is inside it. An answer is a list of
+supporters in tier order, or the word `unknown` or `none` (nothing to
+support), and is given on the box (`supported_by`) or in the model's
+`supported_by`, by box id (`place/id` for a copy made by `perPlace`). A box's
+own goes first. Many boxes can give one answer by its name in
+`support_answers`, and the page carries each answer once, named or not.
+The order of the list is the order of the tiers, first to last; `tier` is only
+a label and sorts nothing.
+
+```python
+"support_answers": {
+    "duty-first": [{"tier": "Tier 1", "name": "Duty engineer", "kind": "us"},
+                   {"tier": "Tier 2", "name": "Systems support partner", "kind": "supplier", "ev": "records",
+                    "source": {"title": "Support agreement", "date": "2029-07-01"}}]},
+"supported_by": {"vm-db": "duty-first", "vm-app": "unknown", "shelf": "none",
+                 "core-sw": [{"name": "The switch maker", "kind": "maker"}]},
+```
+
+| A box's answer | What it says |
+|---|---|
+| A list, or the name of an answer | Who supports it |
+| `"unknown"` | It should have support, and who gives it is not known or not recorded. Shown as "Support not known" |
+| `"none"` | There is nothing to support. Shown as "Nothing to support" |
+| Left out | Nothing is said of support, and none is shown |
+
+| On a supporter | What it is |
+|---|---|
+| `name` | The team, supplier or maker. Needed |
+| `kind` | `us`, `supplier` or `maker` |
+| `tier` | Its label, such as "Tier 1"; left out where there are no tiers |
+| `ev` | The strength of evidence. Without it, the best of the sources cited; with none of those either, no meter is shown |
+| `prov`, `source` | Ids in `provenance`; or the source written out, as an integration's is (`title`, `date`, `link`) |
+
+A box's detail lists its supporters; the "Who runs it" overlay names the
+first and is coloured by its kind, in place of who runs the box; and the lists
+under the figure give them all (an answer that more than ten boxes give is
+written once, before the boxes, and each names it by number). The same thing
+drawn elsewhere (`alt`, either way round) has the answer of the thing unless
+it has its own. `estate_support(model)` gives each box's answer by id, as the
+page shows it, for a table beside the map. `text.whoOverlay` words the
+overlay's button apart from the detail's line (`text.whoRuns`).
+
 **Flows.** A flow has `id`, `kind`, `label`, `summary`, `in`, `planned` and
 `hops`; a hop has `node` (a box id), `label`, `detail`, `seen` (how the step
 was observed), `ev`, `prov` and `sub` (hops inside it). An integration has
@@ -479,8 +524,9 @@ entry. `estate_report` gives both as lists (`errors`, `warnings`, `software`):
 | `perPlace` naming no place, or where it is not read | A box or flow that exists at no point in time |
 | `ground` in a band, or in a place with no box in a layer | A path through a box that is not there at that point |
 | Two states, layers, flows or integrations of one id | A support date that is not a date |
-| A hop, via or `who_runs` entry naming no box; `prov` with no entry | An `alt`, `zone`, `envTag`, grouping, change, geography or host naming what is not there |
-| A threshold that is not a date; a number that is not one | A word for `ev`, `by`, `direction` or `order` that is not in these tables |
+| A hop, via, `who_runs` or `supported_by` entry naming no box; `prov` with no entry | An `alt`, `zone`, `envTag`, grouping, change, geography or host naming what is not there |
+| A threshold that is not a date; a number that is not one | A word for `ev`, `by`, `kind`, `direction` or `order` that is not in these tables |
+| Support naming no answer; an answer with no supporter; a supporter with no name | A tier named twice in one answer; an answer no box gives |
 
 `prepare_estate(model, src_prov=…)` gives the model as the page draws it.
 

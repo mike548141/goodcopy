@@ -207,3 +207,13 @@
   frame, shows its address to copy. The map's address keeps the box a link
   opened it at.
 - The README sets out the estate map's model key by key.
+- Estate maps say who supports each thing, in tiers: `supported_by`, on a box
+  or in the model by box id, is a list of supporters (a team of yours, a
+  supplier or a maker, each with an optional tier, source and evidence), or
+  `unknown`, or `none`. Many boxes can give one named answer
+  (`support_answers`), which the page carries once. It never passes down to
+  what is inside a box, and the same thing drawn elsewhere has the same
+  answer. It shows in the box's detail, in the "Who runs it" overlay and in
+  the lists; `estate_support(model)` gives it in Python. A `who_runs` entry
+  can say `only: true`, which keeps it to the box it names; without it, it
+  passes down as before.

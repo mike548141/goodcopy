@@ -40,7 +40,9 @@ import json
 import re
 import sys
 import urllib.parse
+from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from itertools import count
 from typing import TYPE_CHECKING, Any
 
 from . import estatecheck
@@ -56,8 +58,12 @@ DEFAULT_TEXT: dict[str, Any] = {
     "legendNew": "arrives at this point", "legendChanged": "changes at this point",
     "legendLeaving": "gone by the next point", "legendGone": "left since the last point",
     "groupBy": "Group by", "groupNone": "As listed", "groupKind": "Group",
-    "overlays": "Overlays", "whoRuns": "Who runs it",
+    "overlays": "Overlays", "whoRuns": "Who runs it", "whoOverlay": "",
     "runBy": {"us": "We run it", "supplier": "A supplier runs it", "shared": "Run together"},
+    "supportedBy": "Supported by", "supportKind": {"us": "our team", "supplier": "supplier", "maker": "maker"},
+    "supportFirst": {"us": "Our team supports it first", "supplier": "A supplier supports it first", "maker": "Its maker supports it first",
+                     "unknown": "Support not known", "none": "Nothing to support"},
+    "supportKey": "Who supports what", "supportRow": "Support {n}",
     "allIntegrations": "Draw every integration",
     "integHint": "one line for each pair of ends, whichever way it goes; ×n where there are several, styled as the least sure of them",
     "integCount": "{n} of the {m} integrations at this point are on a line.",
@@ -135,6 +141,7 @@ DEFAULT_THRESHOLDS: dict[str, Any] = {
 
 EVIDENCE = estatecheck.EVIDENCE
 RUN_BY = estatecheck.RUN_BY
+SUPPORT_KINDS = estatecheck.SUPPORT_KINDS
 #: A colour names one of the page's tokens. The script holds the same rule
 #: (emModel in kit.js), for a model this file did not prepare.
 _TOKEN = re.compile(r"^[a-z][a-z0-9-]*$")
@@ -301,11 +308,86 @@ def prepare_estate(model: Mapping[str, Any], *, src_prov: SrcProv | None = None)
        provenance ids (a mapping, or a function returning an id, a list of
        ids or None), added to the box's ``prov``.
     7. ``who_runs`` is attached to each box it names as ``run``.
+    8. Who supports each box (its own ``supported_by``, else the model's entry
+       for its id) becomes the box's ``sup``: the name of an answer in
+       ``support_answers``, where each is held once however many boxes give
+       it, or ``"unknown"`` or ``"none"``. Nothing passes down to what is
+       inside a box. A box with no answer that is the same thing as another
+       (``alt``, either way round) takes that one's.
 
     ``text`` and ``thresholds`` are filled from `DEFAULT_TEXT` and
     `DEFAULT_THRESHOLDS`. The result is marked prepared, so preparing it
     again changes nothing, except that a ``src_prov`` given then is applied."""
     return _prepare(model, src_prov)[0]
+
+
+def estate_support(model: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+    """Who supports each box, by box id, as the page shows it: for a caller
+    that makes a table of its own. A box with no answer has no entry. Each
+    entry is ``{"kind", "by"}``: ``by`` is the list of supporters in tier
+    order, and ``kind`` that of the first (``us``, ``supplier``, ``maker``, or
+    empty when it gives none); or ``unknown`` or ``none``, with no supporters.
+    ``model`` may be prepared already, which saves preparing it again."""
+    pm = model if model.get("_prepared") else prepare_estate(model)
+    return {b["id"]: _support_of(pm, b) for place in pm["places"] for b in _boxes(place) if b.get("sup")}
+
+
+def _support_of(pm: Mapping[str, Any], b: Mapping[str, Any]) -> dict[str, Any]:
+    if b["sup"] in estatecheck.NO_SUPPORTER:
+        return {"kind": b["sup"], "by": []}
+    by = [dict(s) for s in pm["support_answers"][b["sup"]]]
+    return {"kind": by[0].get("kind", ""), "by": by}
+
+
+def _attach_support(m: Mapping[str, Any], index: dict[str, dict], provenance: Mapping[str, Any],
+                    cite: Callable[[Mapping[str, Any], Any], list[str]]) -> tuple[dict[str, list[dict]], list[str]]:
+    """Stamp each box with its answer (``sup``). Returns the answers used, each
+    held once, and the ids in the model's ``supported_by`` that name no box."""
+    named = m.get("support_answers") or {}
+    given = {str(k): v for k, v in (m.get("supported_by") or {}).items()}
+    answers: dict[str, list[dict]] = {}
+    same: dict[str, str] = {}
+
+    def supporter(s: Mapping[str, Any]) -> dict[str, Any]:
+        one = {k: s[k] for k in ("tier", "name", "kind", "ev") if s.get(k)}
+        prov = list(s.get("prov") or []) + cite(s.get("source") or {}, s.get("ev"))
+        if prov:
+            one["prov"] = prov
+            if "ev" not in one:
+                _hop_evidence([one], provenance)
+        return one
+
+    def held(value: Any, name: str | None = None) -> str | None:
+        if isinstance(value, str):
+            if value in estatecheck.NO_SUPPORTER:
+                return value
+            return held(named[value], value) if name is None and value in named else None
+        by = [supporter(s) for s in value or [] if isinstance(s, Mapping) and s.get("name")]
+        if not by:
+            return None
+        if name is None:
+            key = json.dumps(by, sort_keys=True, default=str)
+            if key not in same:
+                same[key] = next(x for x in (f"answer-{n}" for n in count(1)) if x not in named and x not in answers)
+            name = same[key]
+        answers.setdefault(name, by)
+        return name
+
+    twins: dict[str, list[str]] = {}
+    for bid, b in index.items():
+        if b.get("alt") in index:
+            twins.setdefault(bid, []).insert(0, b["alt"])
+            twins.setdefault(b["alt"], []).append(bid)
+        own = held(b.pop("supported_by", None) or given.get(bid))
+        if own:
+            b["sup"] = own
+    told = {bid: b["sup"] for bid, b in index.items() if b.get("sup")}
+    for bid, others in twins.items():
+        if bid not in told:
+            as_for = next((told[x] for x in others if x in told), None)
+            if as_for:
+                index[bid]["sup"] = as_for
+    return answers, [bid for bid in given if bid not in index]
 
 
 def _stamp_sources(boxes: Iterable[dict], src_prov: SrcProv | None) -> None:
@@ -344,12 +426,13 @@ def _hop_evidence(hops: Iterable[dict], provenance: Mapping[str, Any]) -> None:
         _hop_evidence(h.get("sub") or [], provenance)
 
 
-def _prepare(model: Mapping[str, Any], src_prov: SrcProv | None) -> tuple[dict[str, Any], dict[str, list[str]]]:
-    """`prepare_estate`'s result, and the ids it had to rename."""
+def _prepare(model: Mapping[str, Any], src_prov: SrcProv | None) -> tuple[dict[str, Any], dict[str, list[str]], list[str]]:
+    """`prepare_estate`'s result, the ids it had to rename, and those given
+    support that name no box."""
     if model.get("_prepared"):
         again = copy.deepcopy(dict(model))
         _stamp_sources((b for place in again["places"] for b in _boxes(place)), src_prov)
-        return again, {}
+        return again, {}, []
     m = copy.deepcopy(dict(model))
     order = [str(s["id"]) for s in m.get("states") or []]
     if not order:
@@ -427,6 +510,21 @@ def _prepare(model: Mapping[str, Any], src_prov: SrcProv | None) -> tuple[dict[s
     text = _merge_text(m.get("text"), DEFAULT_TEXT)
     sources: dict[tuple, str] = {}
     skipped: list[dict[str, Any]] = []
+
+    def cite(src: Mapping[str, Any], ev: Any) -> list[str]:
+        """A source written out where it is used, as one provenance entry
+        however often it is written: its id, in a list, or none."""
+        if not src.get("title"):
+            return []
+        key = (src.get("title"), src.get("date"), src.get("link"))
+        if key not in sources:
+            n = len(sources) + 1
+            while f"int-source-{n}" in provenance:
+                n += 1
+            sources[key] = f"int-source-{n}"
+            provenance[sources[key]] = {k: v for k, v in (("title", src.get("title")), ("ev", ev),
+                                                          ("when", src.get("date")), ("link", src.get("link"))) if v}
+        return [sources[key]]
     for integ in m.get("integrations") or []:
         frm, to = integ.get("from") or {}, integ.get("to") or {}
         loose = [f"{end} {(e.get('node') or 'not given')}" for end, e in (("from", frm), ("to", to))
@@ -450,18 +548,7 @@ def _prepare(model: Mapping[str, Any], src_prov: SrcProv | None) -> tuple[dict[s
             skipped.append(out_of)
             continue
         ev = integ.get("ev") or "unknown"
-        src = integ.get("source") or {}
-        pids: list[str] = []
-        if src.get("title"):
-            key = (src.get("title"), src.get("date"), src.get("link"))
-            if key not in sources:
-                n = len(sources) + 1
-                while f"int-source-{n}" in provenance:
-                    n += 1
-                sources[key] = f"int-source-{n}"
-                provenance[sources[key]] = {k: v for k, v in (("title", src.get("title")), ("ev", ev),
-                                                              ("when", src.get("date")), ("link", src.get("link"))) if v}
-            pids = [sources[key]]
+        pids = cite(integ.get("source") or {}, ev)
 
         def hop(node: Any, label: Any, own: Any = None, detail: Any = None, ev: str = ev, pids: list[str] = pids) -> dict[str, Any]:
             h: dict[str, Any] = {"node": node, "label": label or (index.get(node) or {}).get("label") or node, "ev": own or ev}
@@ -507,10 +594,11 @@ def _prepare(model: Mapping[str, Any], src_prov: SrcProv | None) -> tuple[dict[s
     who = dict(m.get("who_runs") or {})
     for bid, run in who.items():
         if bid in index:
-            index[bid]["run"] = {k: run[k] for k in ("by", "who", "ev") if run.get(k)}
+            index[bid]["run"] = {k: run[k] for k in ("by", "who", "ev", "only") if run.get(k)}
+    answers, unsupported = _attach_support(m, index, provenance, cite)
 
-    out = {k: v for k, v in m.items() if k not in ("places", "integrations", "flows", "provenance", "text", "thresholds")}
-    out.update(places=tree, flows=flows, provenance=provenance, text=text, who_runs=who, skipped=skipped,
+    out = {k: v for k, v in m.items() if k not in ("places", "integrations", "flows", "provenance", "text", "thresholds", "supported_by")}
+    out.update(places=tree, flows=flows, provenance=provenance, text=text, who_runs=who, skipped=skipped, support_answers=answers,
                thresholds=_merge_text(m.get("thresholds"), DEFAULT_THRESHOLDS), _prepared=True)
     for k, default in (("states", []), ("envs", []), ("layers", []), ("geos", []), ("hosts", []), ("software", {}),
                        ("changes", []), ("sources", []), ("limits", []), ("about", "")):
@@ -518,7 +606,7 @@ def _prepare(model: Mapping[str, Any], src_prov: SrcProv | None) -> tuple[dict[s
     for env in out["envs"]:
         if env.get("c") and not _TOKEN.match(str(env["c"])):
             env.pop("c")   # a colour names one of the page's tokens, never a value written into a style
-    return out, renamed
+    return out, renamed, unsupported
 
 
 def _told(integ: Mapping[str, Any], text: Mapping[str, Any]) -> str:
@@ -551,15 +639,18 @@ def estate_report(model: Mapping[str, Any], *, src_prov: SrcProv | None = None) 
       ``perPlace`` naming no place or where it is not read, ground boxes of a
       place that takes no column, two flows, states or layers of one id, a
       layer within itself or within none, a hop or via naming no box,
-      provenance with no entry, a ``who_runs`` id naming no box, a threshold
-      that is not a date, a value that is not a number.
+      provenance with no entry, a ``who_runs`` or ``supported_by`` id naming
+      no box, support that names no answer, an answer with no supporter or a
+      supporter with no name, a threshold that is not a date, a value that is
+      not a number.
     * ``warnings``, for what would draw with less than was written: a key the
       map does not read, two boxes of one id (the second is renamed), a box
       or flow at no point in time, a flow through a box that is not there at
       that point, a support date that is not a date, an ``alt``, a change, a
       geography, a host, a zone, an environment or a grouping naming what is
-      not there, a word for evidence, for who runs a thing, for direction or
-      for order that is not one of those the map knows.
+      not there, a tier named twice in one answer, an answer no box gives, a
+      word for evidence, for who runs a thing, for a kind of supporter, for
+      direction or for order that is not one of those the map knows.
     * ``software``: the ids boxes cite with no entry, whose marks show as not
       known.
 
@@ -570,10 +661,11 @@ def estate_report(model: Mapping[str, Any], *, src_prov: SrcProv | None = None) 
 
 
 def _report(model: Mapping[str, Any], src_prov: SrcProv | None) -> tuple[dict[str, Any], dict[str, list[str]]]:
-    pm, renamed = _prepare(model, src_prov)
+    pm, renamed, unsupported = _prepare(model, src_prov)
     index = {b["id"]: b for place in pm["places"] for b in _boxes(place)}
     errors, warnings = ([], []) if model.get("_prepared") else estatecheck.written(model)
     more, also = estatecheck.drawn(pm, index)
+    more += [f"supported_by names no box: {bid}" for bid in unsupported]
     also += [f"{len(new) + 1} boxes have the id {old}: what names it reaches the first, and the rest are drawn as {', '.join(new[:6])}"
              + ("…" if len(new) > 6 else "") for old, new in renamed.items()]
     sw = pm.get("software") or {}
@@ -675,6 +767,9 @@ def _date(d: Any, months: list[str]) -> str:
 #: A map of no more boxes than this opens its lists; a larger one folds them
 #: to its places and layers.
 LIST_OPEN = 80
+#: An answer to who supports a box that more boxes than this give is written
+#: once in the lists, and named at each box.
+SUPPORT_OFTEN = 10
 
 
 def _fold(head: str, body: str, is_open: bool) -> str:
@@ -720,6 +815,35 @@ def _planned(f: Mapping[str, Any], t: Mapping[str, Any]) -> str:
     return f' <span class="pk-em-ltag">{_e(t["tagPlanned"])}</span>' if f.get("planned") else ""
 
 
+def _support_words(answer: Mapping[str, Any], t: Mapping[str, Any]) -> str:
+    """A box's support in one line: its supporters in tier order."""
+    if not answer["by"]:
+        return str(t["supportFirst"].get(answer["kind"], ""))
+    return f"{t['supportedBy']}: " + "; ".join(
+        (f"{s['tier']}: " if s.get("tier") else "") + str(s["name"])
+        + (f" ({t['supportKind'].get(s['kind'], s['kind'])})" if s.get("kind") else "") for s in answer["by"])
+
+
+def _support_lines(pm: Mapping[str, Any]) -> tuple[dict[Any, str], str]:
+    """What the lists say of each answer in use, and the key to those given by
+    more than `SUPPORT_OFTEN` boxes: each is written once, before the boxes,
+    under a number its boxes name, since on a large map the same line at every
+    box would add a lot to the page."""
+    t = pm["text"]
+    uses = Counter(b["sup"] for p in pm["places"] for b in _boxes(p) if b.get("sup"))
+    lines: dict[Any, str] = {}
+    rows: list[str] = []
+    for sup, n in uses.items():
+        words = _e(_support_words(_support_of(pm, {"sup": sup}), t))
+        if n > SUPPORT_OFTEN and sup not in estatecheck.NO_SUPPORTER:
+            name = _e(str(t["supportRow"]).replace("{n}", str(len(rows) + 1)))
+            rows.append(f"<li><strong>{name}</strong> {words}</li>")
+            words = name
+        lines[sup] = f"<i>{words}</i>"
+    key = f'<p class="pk-em-lhead">{_e(t["supportKey"])}</p><ul class="pk-em-lsupport">{"".join(rows)}</ul>' if rows else ""
+    return lines, key
+
+
 def _outline(pm: dict, seq_href: str | None = None) -> str:
     """What the map says of itself, its limits and its sources; every box as
     nested lists, place by place; every flow's steps; and the integrations not
@@ -750,6 +874,7 @@ def _outline(pm: dict, seq_href: str | None = None) -> str:
         return "".join(f' <span class="pk-em-ltag">{_e(x)}</span>' for x in out)
 
     inherited = False
+    support, support_key = _support_lines(pm)
 
     def line(n: dict, up: list[str] | None) -> str:
         nonlocal inherited
@@ -765,7 +890,7 @@ def _outline(pm: dict, seq_href: str | None = None) -> str:
             name = " ".join(str(x) for x in (e.get("name"), e.get("version")) if x)
             dates = "; ".join(f"{t[k]} {_date(e[k], months)}" for k in ("eos", "eol", "ext", "extOffer") if e.get(k))
             bits.append(_e(name) + (f" ({_e(dates)})" if dates else ""))
-        return "".join(f'<span class="pk-em-lmeta">{b}</span>' for b in bits)
+        return "".join(f'<span class="pk-em-lmeta">{b}</span>' for b in bits) + support.get(n.get("sup"), "")
 
     def asks(n: dict) -> str:
         return "".join(f'<span class="pk-em-lmeta">{_e(t["toConfirm"])}: {_e(q)}</span>' for q in n.get("open_q") or [])
@@ -816,7 +941,7 @@ def _outline(pm: dict, seq_href: str | None = None) -> str:
         flows = _fold(f'<span class="pk-em-lhead">{_e(t["flows"])} ({len(items)})</span>', f'<ul class="pk-em-lflows">{"".join(items)}</ul>', small)
     listed = "".join(place(p) for p in places)
     note = f'<p class="pk-em-lnote">{_e(t["listInStates"])}</p>' if inherited and t.get("listInStates") else ""
-    return (f'<div class="pk-em-list">{_read_first(pm)}<p class="pk-em-lhead">{_e(t["listHint"])}</p>{note}'
+    return (f'<div class="pk-em-list">{_read_first(pm)}{support_key}<p class="pk-em-lhead">{_e(t["listHint"])}</p>{note}'
             f'<ul class="pk-em-lplaces">{listed}</ul>{flows}{_undrawn(pm)}</div>')
 
 
@@ -839,8 +964,8 @@ def estatemap(model: Mapping[str, Any], *, src_prov: SrcProv | None = None, iden
 
     ``model`` is the estate-map model (plain dicts: ``title``, ``states``,
     ``envs``, ``layers``, ``geos``, ``hosts``, ``places``, ``software``,
-    ``thresholds``, ``provenance``, ``who_runs``, ``changes``, ``flows``,
-    ``integrations``, ``text``, ``sources``, ``limits``, ``about``; the
+    ``thresholds``, ``provenance``, ``who_runs``, ``supported_by``,
+    ``support_answers``, ``changes``, ``flows``, ``integrations``, ``text``, ``sources``, ``limits``, ``about``; the
     README gives each one's shape). It is prepared (`prepare_estate`, with ``src_prov``)
     and checked (`estate_report`) first: a model that would draw with
     something missing is refused, and what would draw with less than was

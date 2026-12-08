@@ -2278,7 +2278,7 @@ function emModel(fig, D) {
   D.software = emDict(D.software);
   var E = { fig: fig, D: D, T: D.text || {}, TH: D.thresholds || {}, first: !estates.length,
     ident: fig.id || "pk-estate-" + (estates.length + 1), order: D.states.map(function (s) { return s.id; }),
-    byId: emDict(), parent: emDict(), layers: emDict(), envs: emDict(), flows: emDict(), places: emDict(), alt: emDict(), prov: emDict(D.provenance),
+    byId: emDict(), parent: emDict(), layers: emDict(), envs: emDict(), flows: emDict(), places: emDict(), alt: emDict(), prov: emDict(D.provenance), answers: emDict(D.support_answers),
     log: D.changes || [], meters: [], popFrom: null, regroup: [], modes: [], modeName: emDict(), arriving: true, seqHref: esLinkBase(fig, "data-em-seq") };
   E.cut = emCutoffs(E.TH);
   D.layers.forEach(function (l) { E.layers[l.id] = l; });
@@ -2465,9 +2465,23 @@ function emLayerNodes(E, lid) {
 function emLayerWords(E, ln) { return ln.heading || (E.layers[ln.layer] || {}).label || ln.layer; }
 
 /* ── who runs it ── */
-function emOwner(E, n) { for (var c = n; c; c = E.byId[E.parent[c.id]]) if (c.run) return c.run; return null; }
-function emRunClass(E, n, cls) { var r = emOwner(E, n); if (r && /^[a-z]+$/.test(r.by || "")) cls.push("pk-em-run-" + r.by); }
+/* Who runs a box passes down to what is inside it, unless the entry is for
+ * that box only. Who supports it never does: a box has its own answer, which
+ * goes before who runs it, or none. */
+function emOwner(E, n) { for (var c = n; c; c = E.byId[E.parent[c.id]]) if (c.run && (c === n || !c.run.only)) return c.run; return null; }
+function emSupport(E, n) {
+  var by = (n.sup && E.answers[n.sup]) || [];
+  return n.sup ? { kind: by.length ? by[0].kind || "" : n.sup, by: by } : null;
+}
+function emRunClass(E, n, cls) {
+  var s = emSupport(E, n), r = s ? s.kind : (emOwner(E, n) || {}).by;
+  if (r && /^[a-z]+$/.test(r)) cls.push("pk-em-run-" + r);
+}
+function emSupporter(s) { return (s.tier ? s.tier + ": " : "") + s.name; }
 function emOwnerLine(E, n) {
+  var s = emSupport(E, n);
+  if (s) return emMk("span", "pk-em-runby pk-em-run-" + s.kind,
+    { text: s.by.length ? emSupporter(s.by[0]) + (s.by.length > 1 ? " +" + (s.by.length - 1) : "") : emOf(E.T.supportFirst, s.kind) || s.kind });
   if (!n.run) return null;
   return emMk("span", "pk-em-runby pk-em-run-" + (n.run.by || ""), { text: n.run.who || emOf(E.T.runBy, n.run.by) || "" });
 }
@@ -3216,6 +3230,12 @@ function emBoxPane(E, id, quiet) {
     var how = (emOf(T.runBy, run.by) || run.by || "") + (run.ev && run.ev !== "records" ? "; " + emEvWord(E, run.ev) : "");
     out.push(emLabelled(T.whoRuns, emMk("span", null, null, [(run.who || "") + " ", emMk("span", "pk-em-src", { text: "(" + how + ")" })])));
   }
+  var sup = emSupport(E, n);
+  if (sup && !sup.by.length) out.push(emMk("p", "pk-em-supby", { text: emOf(T.supportFirst, sup.kind) || sup.kind }));
+  else if (sup) out.push(emMk("p", "pk-em-supby", null, [emMk("b", null, { text: emWord(E, "supportedBy") + ":" })]), emMk("ul", "pk-em-tiers", null, sup.by.map(function (s) {
+    return emMk("li", null, null, [s.tier ? emMk("b", null, { text: s.tier }) : null, s.tier ? " " : null, s.name,
+      s.kind ? emMk("span", "pk-em-src", { text: " (" + (emOf(T.supportKind, s.kind) || s.kind) + ")" }) : null, s.ev ? emMeter(E, s.ev, s.prov) : null]);
+  })));
   var mine = n.sw || [], inside = emKids(n).filter(function (k) { return emLives(k, E.v.at); });
   if (mine.length || !inside.length) out.push(emSubhead(T.support));
   mine.forEach(function (sid) { out.push(emSwCard(E, sid)); });
@@ -3377,9 +3397,10 @@ function emRail(E) {
     }).concat([emMk("option", null, { value: "", text: railSay("groupNone") })])));
   }
   heading("overlays");
-  railTool("who", railSay("whoRuns"), false);
-  var runs = T.runBy || {};
-  legend(["us", "supplier", "shared"].map(function (by) { return [emMk("span", "pk-em-swatch pk-em-run-" + by), runs[by] || ""]; }));
+  railTool("who", railSay("whoOverlay") || railSay("whoRuns"), false);
+  var runs = T.runBy || {}, sups = emDict(), kinds = ["us", "supplier", "shared"];
+  for (var k in E.byId) if (E.byId[k].sup) { sups = emDict(T.supportFirst); kinds.push("maker", "unknown", "none"); break; }
+  legend(kinds.map(function (by) { return [emMk("span", "pk-em-swatch pk-em-run-" + by), [emOf(runs, by), sups[by]].filter(Boolean).join(" · ")]; }));
   if (D.flows.some(function (f) { return f.integ; })) { railTool("integ", railSay("allIntegrations"), false); legend([[emKeyLine("pk-em-integ records"), railSay("integHint")]]); out.push(emMk("p", "pk-em-hint", { "data-em": "integsay", role: "status" })); }
   if (D.flows.length) {
     heading("flows", ident + "-flow");

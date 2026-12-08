@@ -17,17 +17,20 @@ from typing import Any
 
 EVIDENCE = ("measured", "records", "inferred", "unknown")
 RUN_BY = ("us", "supplier", "shared")
+SUPPORT_KINDS = ("us", "supplier", "maker")
+#: What a box's support can say in place of supporters.
+NO_SUPPORTER = ("unknown", "none")
 DIRECTIONS = ("one", "both", "unknown")
 ORDERS = ("given", "unknown")
 
 _BOX = {"id", "label", "sub", "icon", "children", "in", "kind", "kindLabel", "envTag", "zone", "below", "role", "fate", "chg",
         "sw", "facts", "prov", "src", "ev", "perPlace", "alt", "view", "open_q", "minor", "logical", "planned", "off",
-        "about", "url", "urlText"}
+        "about", "url", "urlText", "supported_by"}
 #: Every key the map reads, by the kind of thing that carries it. A key
 #: starting with an underscore is the author's own and is never reported.
 KEYS: dict[str, set[str]] = {
     "model": {"title", "lede", "asof", "states", "envs", "layers", "geos", "hosts", "places", "software", "thresholds",
-              "provenance", "who_runs", "changes", "flows", "integrations", "sources", "limits", "about", "text"},
+              "provenance", "who_runs", "supported_by", "support_answers", "changes", "flows", "integrations", "sources", "limits", "about", "text"},
     "state": {"id", "label", "short", "when", "summary"},
     "environment": {"id", "label", "short", "c"},
     "layer": {"id", "label", "desc", "within"},
@@ -43,7 +46,8 @@ KEYS: dict[str, set[str]] = {
     "software entry": {"name", "version", "eos", "eol", "ext", "extNote", "extOffer", "extOfferNote", "note", "about", "url",
                        "src", "conf"},
     "provenance entry": {"title", "ev", "when", "by", "link", "where", "history"},
-    "who_runs entry": {"by", "who", "ev"},
+    "who_runs entry": {"by", "who", "ev", "only"},
+    "supporter": {"tier", "name", "kind", "ev", "prov", "source"},
     "change": {"when", "what", "ids"},
     "flow": {"id", "kind", "label", "summary", "in", "hops", "planned", "direction", "order"},
     "hop": {"node", "label", "ev", "prov", "detail", "seen", "sub"},
@@ -52,6 +56,7 @@ KEYS: dict[str, set[str]] = {
     "integration end": {"node", "name", "detail", "ev"},
     "integration via": {"node", "name", "ev"},
     "integration source": {"title", "date", "link"},
+    "supporter's source": {"title", "date", "link"},
 }
 
 
@@ -99,6 +104,8 @@ class _Reader:
         self.envs = {str(e.get("id")) for e in model.get("envs") or []}
         self.layers = [str(lay.get("id")) for lay in model.get("layers") or []]
         self.places = {str(p.get("id")) for p in model.get("places") or []}
+        self.answers = model.get("support_answers") or {}
+        self.given: set[str] = set()
 
     def keys(self, kind: str, thing: Any) -> None:
         if isinstance(thing, Mapping):
@@ -113,12 +120,48 @@ class _Reader:
         if value and value not in allowed:
             self.warnings.append(f"{what}: {name} {value!r} is not one of {', '.join(allowed)}")
 
+    # ── who supports a thing ──
+    def support(self, what: str, value: Any, named: bool = False) -> None:
+        """One answer: a word, the name of an answer, or supporters in tier order."""
+        if isinstance(value, str):
+            if value in self.answers and not named:
+                self.given.add(value)
+            elif value not in NO_SUPPORTER:
+                self.errors.append(f"{what}: names no answer in support_answers: {value!r}")
+            return
+        if not isinstance(value, (list, tuple)) or not value:
+            self.errors.append(f"{what}: gives no supporter: list them, or write unknown or none")
+            return
+        for s in value:
+            if not isinstance(s, Mapping) or not str(s.get("name") or "").strip():
+                self.errors.append(f"{what}: a supporter has no name")
+                continue
+            self.keys("supporter", s)
+            self.keys("supporter's source", s.get("source"))
+            self.word(f"{what}, {s['name']}", s.get("ev"), EVIDENCE, "evidence")
+            self.word(f"{what}, {s['name']}", s.get("kind") or "not given", SUPPORT_KINDS, "kind")
+        for tier in _twice(s["tier"] for s in value if isinstance(s, Mapping) and s.get("tier")):
+            self.warnings.append(f"{what}: two supporters are both {tier}")
+
+    def supports(self) -> None:
+        for name, value in self.answers.items():
+            if name in NO_SUPPORTER:
+                self.errors.append(f"support_answers: {name} is a word of its own, so no answer can have that name")
+            self.support(f"support answer {name}", value, named=True)
+        for bid, value in (self.m.get("supported_by") or {}).items():
+            self.support(f"supported_by {bid}", value)
+        idle = [name for name in self.answers if name not in self.given]
+        if idle:
+            self.warnings.append(f"support_answers: given by no box: {_few(idle)}")
+
     # ── boxes ──
     def box(self, b: Mapping[str, Any], kind: str, zones: set[str] | None, per_place: bool) -> None:
         what = f"{kind} {b.get('id') or b.get('env') or b.get('label')}"
         self.keys(kind, b)
         self.when(what, b.get("in"))
         self.word(what, b.get("ev"), EVIDENCE, "evidence")
+        if "supported_by" in b:
+            self.support(f"{what}: supported_by", b["supported_by"])
         for s in b.get("chg") or {}:
             if str(s) not in self.states:
                 self.warnings.append(f"{what}: changes at a point in time the model does not have: {s}")
@@ -138,6 +181,8 @@ class _Reader:
                 if over:
                     self.keys("box", over)
                     self.when(f"{what} in {target}", over.get("in"))
+                    if "supported_by" in over:
+                        self.support(f"{what} in {target}: supported_by", over["supported_by"])
         inner = kind == "section" and per_place
         for c in b.get("children") or []:
             self.box(c, "section" if c.get("kind") == "env" else "box", zones if inner else None, inner and c.get("kind") != "env")
@@ -269,6 +314,7 @@ def written(model: Mapping[str, Any]) -> tuple[list[str], list[str]]:
     r.dates()
     r.flows()
     r.sources()
+    r.supports()
     for (kind, key), n in sorted(r.unread.items()):
         a_kind = f"{'an' if kind[0] in 'aeiou' else 'a'} {kind}"
         r.warnings.append(f"the map does not read {key!r} on {a_kind} ({n} {'carries' if n == 1 else 'carry'} it)")
@@ -335,6 +381,8 @@ def drawn(pm: Mapping[str, Any], boxes: Mapping[str, Mapping[str, Any]]) -> tupl
             warnings.append(f"place {p['id']}: takes no column at {_few(lost)}, where it has only ground boxes")
         if ground and p.get("band") == "top":
             errors.append(f"place {p['id']}: a band across the top has no card, so its ground boxes are never drawn")
+    for name, by in (pm.get("support_answers") or {}).items():
+        errors += [f"support answer {name}: cites provenance with no entry: {p}" for s in by for p in s.get("prov") or [] if p not in prov]
     for bid in pm.get("who_runs") or {}:
         if bid not in boxes:
             errors.append(f"who_runs names no box: {bid}")

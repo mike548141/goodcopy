@@ -264,10 +264,26 @@ MODEL: dict = {
     "who_runs": {
         "wharf": {"by": "us", "who": "Our infrastructure team"},
         "depot": {"by": "us", "who": "Our infrastructure team"},
+        "island": {"by": "shared", "who": "The islanders, with our crew", "only": True},
         "fw-1": {"by": "supplier", "who": "Network support partner", "ev": "records"},
         "tenancy": {"by": "shared", "who": "Our cloud team, with the provider"},
         "ticketing": {"by": "supplier", "who": "Ticketing vendor"},
         "maintlog": {"by": "supplier", "who": "Maintenance log vendor"},
+    },
+    "support_answers": {
+        "duty-first": [{"tier": "Tier 1", "name": "Duty engineer", "kind": "us"},
+                       {"tier": "Tier 2", "name": "Infrastructure team", "kind": "us", "prov": ["p-design"]},
+                       {"tier": "Tier 3", "name": "Systems support partner", "kind": "supplier", "ev": "records",
+                        "source": {"title": "Support agreement", "date": "2029-07-01"}}],
+        "switches": [{"name": "The switch maker", "kind": "maker", "ev": "inferred"}],
+        "workshop": [{"name": "Workshop crew", "kind": "us"}],
+    },
+    "supported_by": {
+        "hv-cluster": "duty-first", "vm-db": "duty-first", "vm-app": "unknown", "core-sw": "switches",
+        "fw-1": [{"name": "Network support partner", "kind": "supplier", "prov": ["p-scan"]}],
+        # What runs on the cluster has no answer of its own, and takes none from it.
+        "k8s": [{"tier": "Tier 1", "name": "Systems support partner", "kind": "supplier"}],
+        "host-a1": "duty-first", "host-b2": "none", "depot-host": "workshop", "wharf-cooling": "unknown",
     },
     "changes": [
         {"when": "2030-03-02", "what": "Edge firewall rules reviewed and trimmed.", "ids": ["fw-1"]},

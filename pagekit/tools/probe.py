@@ -1039,8 +1039,33 @@ ESTATE = r"""async () => { const d = document, wait = ms => new Promise(r => set
   f.querySelector('[data-em-state="' + M.states[0].id + '"]').click(); await wait(120);
   em('openall').click(); await wait(120);
   em('who').click(); await wait(150);
-  const runs = [...grid.querySelectorAll('.pk-em-runby')].filter(seen).length;
-  add('who runs it shows on the boxes', grid.classList.contains('pk-em-who') && runs > 0 === Object.keys(M.who_runs || {}).length > 0, runs + ' shown');
+  { const T = M.text, up = {}, bad = [], shown = {}; let read = 0; nodes.forEach(n => (n.children || []).forEach(c => { up[c.id] = n; }));
+    for (let k = 0; k < 60; k++) { const shut = grid.querySelector('.pk-em-node > .pk-em-nh > .pk-em-tog[aria-expanded="false"]:not([disabled])'); if (!shut) break; shut.click(); }
+    await tick();
+    const one = s => (s.tier ? s.tier + ': ' : '') + s.name, answers = M.support_answers || {};
+    const told = n => { const by = answers[n.sup];
+      if (n.sup) return { kind: by ? by[0].kind || '' : n.sup, words: by ? one(by[0]) + (by.length > 1 ? ' +' + (by.length - 1) : '') : T.supportFirst[n.sup] };
+      let c = n; while (c && !(c.run && (c === n || !c.run.only))) c = up[c.id];
+      return { kind: c ? c.run.by : '', words: n.run ? n.run.who || T.runBy[n.run.by] : '' }; };
+    for (const e of [...grid.querySelectorAll('.pk-em-node, .pk-em-place, .pk-em-cell')].filter(seen)) { const n = byId[e.getAttribute('data-id') || e.getAttribute('data-cell')];
+      if (!n || n.kind === 'env') continue;
+      const want = told(n), line = [...e.querySelectorAll('.pk-em-runby')].find(x => x.parentElement.closest('.pk-em-node, .pk-em-place, .pk-em-cell') === e);
+      const kind = [...e.classList].filter(c => c.startsWith('pk-em-run-')).map(c => c.slice(10)).join(), words = line && seen(line) ? line.textContent : '';
+      if (kind !== (want.kind || '') || words !== want.words) bad.push(n.id + ': ' + kind + ' "' + words + '", not ' + want.kind + ' "' + want.words + '"');
+      if (words && pkContrast(line) < 4.5) bad.push(n.id + ': "' + words + '" cannot be read');
+      if (words) { read += 1; const cs = getComputedStyle(e); if (!n.off && !n.planned) shown[kind] = kind === 'none' ? 'no line' : cs.borderTopStyle + ' ' + cs.borderTopColor; } }
+    add('who supports or runs it shows on the boxes as the model says, and passes down only where it should', grid.classList.contains('pk-em-who') && !bad.length
+      && read > 0 === nodes.some(n => n.run || n.sup), bad.slice(0, 4).join('; ') || read + ' named');
+    const looks = Object.entries(shown); add('each kind of supporter has a look of its own', new Set(looks.map(x => x[1])).size === looks.length, looks.map(x => x.join(' ')).join('; '));
+    const here = nodes.filter(n => lives(n, M.states[0].id) && n.kind !== 'env' && n.kind !== 'layer'), not = [], tried = [];
+    const pick = { tiers: n => (answers[n.sup] || []).length > 1, unknown: n => n.sup === 'unknown', none: n => n.sup === 'none', 'the same thing elsewhere': n => n.sup && n.alt && (byId[n.alt] || {}).sup,
+      'inside one that has an answer': n => !n.sup && (up[n.id] || {}).sup };
+    for (const [what, ok] of Object.entries(pick)) { const n = here.find(ok); if (!n) continue;
+      await go(n.id); tried.push(what + ' ' + n.id); const by = answers[(n.alt && what.startsWith('the same') ? byId[n.alt] : n).sup], pane = f.querySelector('.pk-em-pbd');
+      const list = [...pane.querySelectorAll('.pk-em-tiers li')].map(li => li.textContent.trim()).join(' | '), head = (pane.querySelector('.pk-em-supby') || {}).textContent || '';
+      const want = (by || []).map(s => [s.tier, s.name, s.kind && '(' + T.supportKind[s.kind] + ')'].filter(Boolean).join(' ')).join(' | ');
+      if (list !== want || head !== (by ? T.supportedBy + ':' : n.sup ? T.supportFirst[n.sup] : '')) not.push(n.id + ': "' + head + '" ' + list + ', not ' + want); }
+    if (Object.keys(answers).length) add("a box's detail lists who supports it, in tier order, or says it is not known", tried.length > 0 && !not.length, not.join('; ') || tried.join(', ')); }
   em('who').click(); await wait(120);
   { const [ok, said] = pkUndrawn(f, M, seen); add('an integration with no box at an end is listed beside the flows', ok, said); }
   if (em('integ')) { const lost = []; let total = 0;

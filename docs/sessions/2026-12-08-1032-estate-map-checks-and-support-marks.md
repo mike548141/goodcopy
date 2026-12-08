@@ -41,6 +41,20 @@
 - **Left as it is:** paper prints every fold of the lists open, not only
   those open on screen; a flow's line can still cross a box between its ends.
 
+## Who supports each thing
+
+- **A box can say who supports it, in tiers**, with a source and evidence for
+  each supporter. `unknown` and `none` are answers of their own, so a box
+  nobody has asked about, one nobody could answer for and one with nothing to
+  support all look different.
+- **It never passes down.** Who runs a room is true of what is in it; who
+  supports a room is not. `who_runs` still passes down unless an entry says
+  `only: true`.
+- **Each answer is held once**, named or not, and boxes point to it, which
+  keeps a large map small.
+- **In the overlay a box's support goes before who runs it**, coloured by the
+  kind of its first supporter.
+
 ## How it was checked
 
 - The test module, ruff and mypy, clean; the probe on the three estate
