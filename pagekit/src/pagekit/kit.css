@@ -476,6 +476,7 @@ html.pk-em-fill, html.pk-em-fill body { overflow: hidden; }
 .pk-em-tool[aria-pressed="true"] { background: var(--em-chg-bg); border-color: var(--em-chg); }
 .pk-em-row { margin-top: 6px; }
 .pk-em-ctl select, .pk-em-ctl input[type="search"] { width: 100%; border: 1px solid var(--em-line); background: var(--em-bg); border-radius: 6px; padding: 5px 8px; font-size: 13px; }
+.pk-em-ctl select { padding-right: 20px; text-overflow: ellipsis; }   /* a long choice stops short of the arrow */
 .pk-em-legend { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 8px; font-size: 12px; color: var(--em-muted); }
 .pk-em-legend > span { display: inline-flex; align-items: center; gap: 6px; }
 /* An overlay that is off: its key loses its colour, and its words stay legible. */
@@ -816,6 +817,7 @@ a.pk-es-ml:hover, a.pk-es-ml:focus-visible { text-decoration: underline; color: 
   .pk-es-on .pk-em-ctl { flex: none; border-right: 0; border-bottom: 1px solid var(--em-line); }
   .pk-es-on .pk-em-main { overflow: visible; }
   .pk-es-canvas, .pk-es-on .pk-em-ctl .pk-em-hint { display: none; }
+  .pk-es-on .pk-em-ctl [data-em="fill"] { display: none; }   /* nothing fills the window on a phone */
 }
 @media print {
   .pk-es-on > .pk-em-app { display: block; height: auto; min-height: 0; border: 0; overflow: visible; }

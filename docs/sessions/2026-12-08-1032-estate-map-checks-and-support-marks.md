@@ -70,6 +70,16 @@
   every count at each point in time, folded and open.
 - A step with one step inside no longer offers to show "the 1 steps inside".
 
+## A link to a box that is larger than the view
+
+- Following a link put the middle of the box in the middle of the map. For a
+  box larger than the room, that left its name behind the row names or above
+  the view. The box's top left corner is now kept clear of both, and the
+  detail panel, which takes room from the map, opens before the box is placed.
+  The probe follows links to the largest boxes in a small window.
+- A long choice in a list of flows ran under the arrow, and a phone showed a
+  control to fill the window that did nothing there.
+
 ## How it was checked
 
 - The test module, ruff and mypy, clean; the probe on the three estate

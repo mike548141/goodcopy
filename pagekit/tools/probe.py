@@ -1295,6 +1295,7 @@ SEQUENCE = r"""async () => { const d = document, wait = ms => new Promise(r => s
     const items = f.querySelectorAll('.pk-es-steps ol.pk-em-path > li').length, fl = M.flows.find(x => x.id === sel.value);
     add('on a phone the chosen flow shows as a list of its steps', seen(app) && !seen(canvas) && !seen(list) && fl && items === fl.hops.length,
         items + ' steps listed' + (seen(canvas) ? '; the drawing shows' : ''));
+    add('and no control offers to fill the window, which a phone never does', !seen(f.querySelector('[data-em="fill"]')));
     return out; }
   add('the page of sequences replaces its lists with the drawing', f.classList.contains('pk-es-on') && seen(app) && seen(canvas) && !seen(list));
   if (f.hasAttribute('data-pk-fill')) { const r = f.getBoundingClientRect();
@@ -1503,7 +1504,43 @@ def estate_address_checks(browser, page_path: Path, width: int, height: int) -> 
         read += 1
         if errors or not got:
             bad.append(f"{view}: {errors[0][:80] if errors else 'something opened'}")
-    return [["an address naming what is not in the model opens the figure as it is", not bad, "; ".join(bad) or f"{read} addresses"]]
+    return [["an address naming what is not in the model opens the figure as it is", not bad, "; ".join(bad) or f"{read} addresses"],
+            *estate_go_checks(browser, page_path)]
+
+
+# Following a link to a box shows its name, even when the box is wider or
+# taller than the room left for the map: read in a small window, on the boxes
+# that take most room, through the same links a detail panel holds.
+ESTATE_GO = r"""async () => { const f = document.querySelector('figure.pk-estate.pk-em-on:not(.pk-em-seqfig)'); if (!f) return null;
+  const wait = ms => new Promise(r => setTimeout(r, ms)), app = f.querySelector('.pk-em-app'), main = f.querySelector('.pk-em-main');
+  f.querySelector('[data-em="openall"]').click(); await wait(200);
+  const all = [...main.querySelectorAll('.pk-em-node[data-id]')].map(e => ({id: e.dataset.id, r: e.getBoundingClientRect()}));
+  const top = k => all.slice().sort((a, b) => b.r[k] - a.r[k]).slice(0, 5).map(x => x.id), out = {read: 0, big: 0, bad: []};
+  const go = document.createElement('button'); app.appendChild(go);
+  for (const id of new Set(top('width').concat(top('height')))) {
+    main.scrollTo(0, 0); go.setAttribute('data-go', id); go.click(); await wait(120);
+    const box = [...main.querySelectorAll('[data-id]')].find(e => e.dataset.id === id), name = box.querySelector('.pk-em-t');
+    const n = name.getBoundingClientRect(), m = main.getBoundingClientRect(), b = box.getBoundingClientRect();
+    const left = main.querySelector('.pk-em-rowlab').getBoundingClientRect().right, over = main.querySelector('.pk-em-state').getBoundingClientRect().bottom;
+    out.read++; if (b.width > m.right - left || b.height > m.bottom - over) out.big++;
+    if (n.left < left || n.top < over || n.left + 20 > m.right || n.top + 10 > m.bottom) out.bad.push(id);
+  }
+  go.remove(); return out; }"""
+
+
+def estate_go_checks(browser, page_path: Path) -> list:
+    ctx = browser.new_context(viewport={"width": 1100, "height": 560})
+    pg = ctx.new_page()
+    try:
+        pg.goto(page_path.resolve().as_uri())
+        pg.wait_for_function(ESTATE_READY, timeout=5000)
+        got = pg.evaluate(ESTATE_GO)
+    finally:
+        ctx.close()
+    if not got or not got["read"]:
+        return []
+    return [["a link to a box shows its name, however large the box", not got["bad"],
+             f"{got['read']} boxes, {got['big']} larger than the room; name out of sight: {', '.join(got['bad']) or 'none'}"]]
 
 
 # A browser that cannot open the model (no DecompressionStream) keeps every

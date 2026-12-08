@@ -223,3 +223,9 @@
 - Estate maps: a count beside a heading stays on one line in a narrow column;
   letting long names break anywhere had let it break too. The control for a
   step with one step inside says so (`text.openHopOne`).
+- Estate maps: a link to a box shows the box's name even when the box is larger
+  than the room beside the detail panel; before, the middle of the box was
+  shown and its name could be out of sight.
+- Estate maps: a long choice in a list of flows stops short of the arrow, and
+  on a phone the page of sequences has no control to fill the window, which a
+  phone never does.

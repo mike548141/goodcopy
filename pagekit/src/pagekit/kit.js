@@ -3317,13 +3317,26 @@ function emKeyed(E, key) {
   each(E.grid.querySelectorAll("[data-k]"), function (e) { if (!found && e.getAttribute("data-k") === key && emOnScreen(e)) found = e; });
   return found;
 }
-function emJump(E, id) {
+/* A box in the middle of the view, or, when there is no room for all of it,
+ * its top left corner clear of the row names and the line above: that is
+ * where its name is. */
+function emBring(E, box) {
+  if (!box) return;
+  try { box.scrollIntoView({ block: "center", inline: "center" }); } catch (x) { box.scrollIntoView(); }
+  var r = box.getBoundingClientRect(), names = E.grid.querySelector(".pk-em-rowlab"), line = E.stage.querySelector(".pk-em-state");
+  var left = r.left - 6 - (names || E.stage).getBoundingClientRect()[names ? "right" : "left"];
+  var top = r.top - 6 - (line || E.stage).getBoundingClientRect()[line ? "bottom" : "top"];
+  if (left < 0) E.stage.scrollLeft += left;
+  if (top < 0) E.stage.scrollTop += top;
+}
+function emJump(E, id, open) {
   emOpenAncestors(E, id);
   emDraw(E);
+  if (open) open();   /* its panel takes room from the map, so it opens before the box is brought into view */
   var found = null;
   each(E.grid.querySelectorAll("[data-id]"), function (e) { if (!found && e.getAttribute("data-id") === id) found = e; });
   if (!found) return;
-  try { found.scrollIntoView({ block: "center", inline: "center" }); } catch (x) { found.scrollIntoView(); }
+  emBring(E, found);
   found.classList.add("pk-em-flash");
   setTimeout(function () { found.classList.remove("pk-em-flash"); }, 1500);
 }
@@ -3487,7 +3500,7 @@ var EM_ANYWHERE = [
   ["data-drill", function (E, key) { E.v.sub[key] = !E.v.sub[key]; emPickFlow(E, E.v.flow); }],
   ["data-back", function (E) { emFlowPane(E); }],
   ["data-step", function (E, id) { if (id) emJump(E, id); }],
-  ["data-go", function (E, id) { emJump(E, id); emBoxPane(E, id); }]
+  ["data-go", function (E, id) { emJump(E, id, function () { emBoxPane(E, id); }); }]
 ];
 var EM_IN_GRID = [
   ["data-row", emRowToggle],
@@ -3566,7 +3579,7 @@ function estateMap(fig, D) {
   emRailShow(E, true);
   if (asked.f && E.flows[asked.f]) emPickFlow(E, asked.f);
   else emDraw(E);
-  if (asked.n && E.byId[asked.n]) { emJump(E, asked.n); emBoxPane(E, asked.n, true); }
+  if (asked.n && E.byId[asked.n]) emJump(E, asked.n, function () { emBoxPane(E, asked.n, true); });
   E.arriving = false;
   emHashWrite(E);
   return E;
