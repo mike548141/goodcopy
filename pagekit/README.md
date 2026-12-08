@@ -32,7 +32,9 @@ python3 -m pagekit apply PAGE.html -o OUT.html --lang en-NZ
 content (a community garden's season report). Open it to see the kit, or use it to test a
 hosting route. `examples/small.py` builds `examples/small.html` on demand, a
 short page that uses only some features, and `examples/table_term.py` builds
-`examples/table_term.html`, a page whose first table holds a defined term.
+`examples/table_term.html`, a page whose first table holds a defined term;
+`examples/estate_table.py` builds a page whose estate map fills the window,
+with a table under it.
 
 ## The brand
 

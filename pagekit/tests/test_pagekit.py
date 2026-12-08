@@ -1278,6 +1278,73 @@ def test_a_sequence_page_lists_every_flow_s_steps_for_scripting_off():
     assert "<a " not in lists, "no map to link to"
 
 
+def _seq_lists(model, **args):
+    return kit.estatemap_sequence(model, ident="s", **args).split('<div class="pk-em-list">')[1].split("<script")[0]
+
+
+def _flow_lists(lists, ident):
+    """One flow's part of the sequence page's lists."""
+    return lists.split(f'<li data-em-flow="{ident}">')[1].split("<li data-em-flow=")[0]
+
+
+def test_the_sequence_lists_give_each_step_its_own_words_order_route_and_evidence():
+    model = _estate()
+    model["flows"][0]["hops"] = [
+        {"node": "shop", "label": "Order <b>taken</b> & kept", "ev": "measured"},
+        {"node": "srv", "label": "Stored", "ev": "inferred",
+         "sub": [{"node": "shop-api", "label": "Checked", "ev": "records"}, {"node": "vm", "label": "Written", "ev": "unknown"}]},
+        {"node": "door", "label": "Sent out", "ev": "records"}]
+    lists = _flow_lists(_seq_lists(model), "order")
+    assert "Order &lt;b&gt;taken&lt;/b&gt; &amp; kept" in lists and "<b>" not in lists
+    rows = re.findall(r"<li>([^<]*) <span class=\"pk-em-lsub\">\(([^)]*)\)</span>.*?How we know: ([^<]*)<", lists)
+    assert rows == [
+        ("Order &lt;b&gt;taken&lt;/b&gt; &amp; kept", "Shop", "read by a tool"),
+        ("Stored", "Shop → Server", "inferred, needs confirming"),
+        ("Checked", "Shop → Shop API", "from documents"),
+        ("Written", "Shop API → Guest", "not known"),
+        ("Sent out", "Server → Door", "from documents")]
+
+
+def test_an_integration_with_no_evidence_given_is_never_called_measured():
+    pm = kit.prepare_estate(_estate())
+    back = next(f for f in pm["flows"] if f["id"] == "int:back")
+    assert back["ev"] == "records" and {h["ev"] for h in back["hops"]} == {"records"}
+    assert "How we know: from documents" in _flow_lists(_seq_lists(_estate()), "int:back")
+
+
+def _in_node(names, code):
+    """What ``code`` gives (as JSON) when run in node after the named
+    functions of kit.js itself."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("no node here; the probe runs the script in real engines")
+    js = (ROOT / "src/pagekit/kit.js").read_text(encoding="utf-8")
+    need = [re.search(rf"^(?:function|var) {name}\b(?:[^\n]*[;}}]\n|.*?^\}};?\n)", js, re.S | re.M) for name in names]
+    assert all(need), [n for n, m in zip(names, need, strict=True) if not m]
+    out = subprocess.run([node, "-e", "".join(m.group(0) for m in need if m) + f"process.stdout.write(JSON.stringify({code}));"],
+                         capture_output=True, text=True, encoding="utf-8")
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
+
+
+def test_the_script_reads_the_other_page_s_address_through_its_own_check():
+    given = ["map.html", "../maps/map.html?v=2", "https://example.org/map.html", "javascript:void(0)", "data:text/html,x", "map.html#top"]
+    got = _in_node(["esLinkBase"], f"{json.dumps(given)}.map(function (b) {{ "
+                                   "return esLinkBase({ getAttribute: function () { return b; } }, 'data-em-map'); })")
+    assert got == given[:3] + ["", "", ""]
+
+
+def test_the_estate_table_page_opens_filled_with_its_first_term_in_the_lists(tmp_path):
+    dest = tmp_path / "estate_table.html"
+    out = subprocess.run([sys.executable, str(ROOT / "examples/estate_table.py"), "-o", str(dest)], capture_output=True, text=True)
+    assert out.returncode == 0, out.stdout + out.stderr
+    text = dest.read_text(encoding="utf-8")
+    terms = [m.start() for m in re.finditer(r'class="pk-ref pk-term"', text)]
+    figure_ends = text.index("</figure>")
+    assert 'data-pk-fill="on"' in text and terms[0] < figure_ends < terms[1], "a term in the lists, then one in the page"
+    assert text.index("<table>", figure_ends)
+
+
 def test_a_sequence_page_links_each_step_to_its_box_on_the_map():
     fig = kit.estatemap_sequence(_estate(), ident="s", map_href="map.html")
     assert 'data-em-map="map.html"' in fig

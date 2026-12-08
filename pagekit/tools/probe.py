@@ -23,10 +23,7 @@ exercises the features the page has (parts, long tables, pinned headings,
 links into hidden places, charts that draw when seen, copying a table or a
 diagram out and a link to a section (by real mouse clicks), tabs within a
 section (by real clicks and keys), the title block one part at a time, an
-estate map (every layer, point in time, flow, overlay, search and detail,
-and its lists with a note when the browser cannot open its model),
-a page of an estate map's flows as sequences (every flow, the point in time,
-the links to and from the map),
+estate map and a page of its flows as sequences,
 showing items by level (by real clicks and keys), defined terms, a link arriving
 into a closed section, the theme switch, reduced motion, print) and checks each did what
 it should. Screenshots go to ``--shots``.
@@ -36,6 +33,14 @@ also loads it a second time with every feature put back, and fails if the
 whole kit does something there that the page's own kit cannot: a feature the
 page uses whose code was left out. Each feature the page carries must do there
 what it does with the whole kit.
+
+An estate figure is checked against the model the page carries, not only for
+having drawn something: at every point in time the columns, the boxes in each
+cell and in each box opened, and the change marks; every flow's and
+integration's lines, step numbers, words, details, evidence and links; every
+line between integrated boxes; every match a search finds. A figure that opens
+filling the window is put back in the page, by its own control, while the page
+beneath it is checked.
 
 Needs Playwright (``python3 -m playwright``). On a machine whose browser
 cache is newer than the library, pass the engines' paths with
@@ -876,18 +881,56 @@ ESTATE = r"""async () => { const d = document, wait = ms => new Promise(r => set
   const r0 = grid.querySelector('[data-row="' + rl.getAttribute('data-row') + '"]');
   add('a layer folds from its row label', r0.getAttribute('aria-expanded') === 'false' && grid.querySelectorAll('.pk-em-cell.pk-em-folded').length > 0, r0.getAttribute('data-row'));
   r0.click(); await wait(150);
-  let marks = 0, states = 0;
-  for (const s of M.states) {
-    f.querySelector('[data-em-state="' + s.id + '"]').click(); await wait(150);
-    const box = f.querySelector('[data-em="statebox"]').textContent;
-    const on = f.querySelector('[data-em-state="' + s.id + '"]').getAttribute('aria-pressed') === 'true';
-    if (on && box.includes(s.label || s.short) && grid.querySelectorAll('.pk-em-node').length) states++;
-    marks += grid.querySelectorAll('.pk-em-is-new, .pk-em-is-go, .pk-em-is-gone, .pk-em-is-chg').length;
+  // What is drawn against the model, both ways, at every point in time: the
+  // columns, each cell's boxes, the boxes inside each box opened, the change marks.
+  const tick = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+  const lives = (n, st) => !n.in || n.in.includes(st), esc = id => CSS.escape(id);
+  const parentOf = {}; nodes.forEach(n => (n.children || []).forEach(k => { parentOf[k.id] = n; }));
+  const at = async st => { f.querySelector('[data-em-state="' + esc(st) + '"]').click(); await tick(); };
+  const setMode = async v => { if (em('mode')) { em('mode').value = v; em('mode').dispatchEvent(new Event('change', {bubbles: true})); await tick(); } };
+  const firstMode = em('mode') ? em('mode').value : '';
+  await setMode('');
+  let states = 0, columns = 0, marked = 0, boxesRead = 0, opened = 0;
+  const colBad = [], boxBad = [], markBad = [], same = (a, b) => a.length === b.length && [...a].sort().join('|') === [...b].sort().join('|');
+  for (const [si, s] of M.states.entries()) {
+    await at(s.id); em('openall').click(); await tick();
+    const was = si ? M.states[si - 1].id : null, then = (M.states[si + 1] || {}).id;
+    const shown = n => lives(n, s.id) || (was !== null && lives(n, was));
+    const holds = n => (n.children || []).some(k => k.kind === 'layer' || k.kind === 'env' ? holds(k) : shown(k));
+    for (let k = 0; k < 60; k++) { const shut = grid.querySelector('.pk-em-node > .pk-em-nh > .pk-em-tog[aria-expanded="false"]:not([disabled]), .pk-em-place > .pk-em-ph2 > .pk-em-tog[aria-expanded="false"]');
+      if (!shut) break; shut.click(); opened++; }
+    await tick();
+    const on = f.querySelector('[data-em-state="' + esc(s.id) + '"]').getAttribute('aria-pressed') === 'true';
+    if (on && f.querySelector('[data-em="statebox"]').textContent.includes(s.label || s.short)) states++;
+    const there = (M.places || []).filter(pl => shown(pl) && (pl.children || []).some(k => k.kind === 'layer' && holds(k)));
+    const want = there.filter(pl => pl.band !== 'top').map(pl => pl.id), got = [...grid.querySelectorAll('.pk-em-place')].map(e => e.getAttribute('data-id'));
+    if (same(want, got)) columns++; else colBad.push(s.id + ': ' + want.filter(x => !got.includes(x)).concat(got.filter(x => !want.includes(x))).join(', '));
+    const ids = (root, inside) => [...root.querySelectorAll('.pk-em-node')].filter(e => inside(e)).map(e => e.getAttribute('data-id'));
+    const check = (what, kids, have) => { boxesRead += have.length; const w = kids.filter(shown).map(k => k.id); if (!same(w, have)) boxBad.push(s.id + ', ' + what + ': ' + have.length + ' drawn of ' + w.length); };
+    const cells = n => { const cell = grid.querySelector('[data-cell="' + esc(n.id) + '"]'), own = (n.children || []).flatMap(k => k.kind === 'env' ? k.children || [] : k.kind === 'layer' ? [] : [k]);
+      if (!cell) { if (own.some(shown)) boxBad.push(s.id + ', ' + n.id + ': no cell'); }
+      else check(n.id, own, ids(cell, e => e.closest('[data-cell]') === cell && !e.parentElement.closest('.pk-em-node')));
+      (n.children || []).filter(k => k.kind === 'layer').forEach(cells); };
+    there.forEach(pl => (pl.children || []).filter(k => k.kind === 'layer' && (pl.band !== 'top' || holds(k))).forEach(cells));
+    grid.querySelectorAll('.pk-em-node, .pk-em-place').forEach(e => { const n = byId[e.getAttribute('data-id')]; if (!n) return;
+      const inner = e.querySelector(':scope > .pk-em-kids');
+      if (inner) check(n.id, (n.children || []).filter(k => n.kind !== 'place' || k.ground), ids(inner, x => x.parentElement === inner));
+      const now = lives(n, s.id), tags = [];
+      if (!now) tags.push('gone');
+      else if ((n.chg || {})[s.id]) tags.push('chg');
+      else if (was !== null && !lives(n, was)) tags.push('new');
+      else if (then && !lives(n, then)) tags.push('go');
+      const have = ['new', 'chg', 'go', 'gone'].filter(k => e.querySelector(':scope > * > .pk-em-txt > * > .pk-em-t-' + k));
+      marked += tags.length;
+      if (!same(tags, have)) markBad.push(s.id + ', ' + n.id + ': ' + (have.join('+') || 'none') + ', not ' + (tags.join('+') || 'none')); });
   }
-  add('each point in time shows its own boxes', states === M.states.length, states + ' of ' + M.states.length);
-  if (M.states.length > 1) add('changes between points in time are marked', marks > 0, marks + ' marked');
+  add('each point in time is chosen and named', states === M.states.length, states + ' of ' + M.states.length);
+  add('at each point in time the columns are the places with something in them', columns === M.states.length, colBad.join('; ') || columns + ' points in time');
+  add('each cell and each opened box draws every box the model has there, and no other', boxesRead > 0 && !boxBad.length, boxBad.slice(0, 5).join('; ') || boxesRead + ' boxes, ' + opened + ' opened');
+  add('each box is marked new, changed, leaving or gone as the model says', !markBad.length && (M.states.length < 2 || marked > 0), markBad.slice(0, 5).join('; ') || marked + ' marks');
+  em('foldall').click(); await setMode(firstMode); em('openall').click(); await tick();
   if (M.states.length > 1) {
-    const s0 = M.states[0].id, s1 = M.states[1].id, lives = (n, st) => !n.in || n.in.includes(st);
+    const s0 = M.states[0].id, s1 = M.states[1].id;
     const holds = (n, st) => (n.children || []).some(k => k.kind === 'layer' || k.kind === 'env' ? holds(k, st) : lives(k, st));
     const filled = (pl, st) => lives(pl, st) && (pl.children || []).some(k => k.kind === 'layer' && holds(k, st));
     const late = (M.places || []).filter(pl => !filled(pl, s0) && filled(pl, s1));
@@ -902,25 +945,43 @@ ESTATE = r"""async () => { const d = document, wait = ms => new Promise(r => set
   }
   f.querySelector('[data-em-state="' + M.states[0].id + '"]').click(); await wait(150);
   const fsel = em('flow');
-  const someInteg = (M.flows || []).filter(fl => fl.integ).slice(0, 3);
-  for (const fl of (M.flows || []).filter(fl => !fl.integ || someInteg.includes(fl))) {
+  const level = { unknown: 0, inferred: 1, records: 2, measured: 3 }, origin = () => grid.getBoundingClientRect();
+  const spotOf = id => { for (let n = byId[id]; n; n = parentOf[n.id]) { const fold = grid.querySelector('[data-fold="' + esc(n.id) + '"]');
+      const card = grid.querySelector('[data-id="' + esc(n.id) + '"]'), e = fold || (card && (card.classList.contains('pk-em-place') ? card : card.querySelector(':scope > .pk-em-nh')));
+      if (seen(e)) return { id: n.id, e }; } return null; };
+  const near = (x, y, e, slack) => { const r = e.getBoundingClientRect(), o = origin(); return x >= r.left - o.left - slack && x <= r.right - o.left + slack && y >= r.top - o.top - slack && y <= r.bottom - o.top + slack; };
+  const wireEv = list => Object.keys(level).find(k => level[k] === Math.max(1, ...list.map(fl => level[fl.ev] || 0)));   // a shared line takes its best-known member's style
+  const findable = (n, hit) => { for (let p = parentOf[n.id]; p; p = parentOf[p.id]) if (p.kind !== 'layer' && p.kind !== 'env' && (p.kind !== 'place' ? hit(p) : n.ground)) return false; return true; };
+  const pickFlow = async id => { fsel.value = id; fsel.dispatchEvent(new Event('change', {bubbles: true})); await tick(); };
+  const flows = M.flows || [], seqAt = f.getAttribute('data-em-seq');
+  let lineCount = 0, dimmed = 0;
+  const lineBad = [], dotBad = [], stepBad = [], linkBad = [], dimBad = [];
+  for (const fl of flows) {
     const st = fl.in && fl.in.length ? fl.in[0] : M.states[0].id;
-    f.querySelector('[data-em-state="' + st + '"]').click(); await wait(120);
-    em('openall').click(); await wait(120);
-    fsel.value = fl.id; fsel.dispatchEvent(new Event('change', {bubbles: true})); await wait(250);
-    const lines = grid.querySelectorAll('.pk-em-flowlayer:not(.pk-em-integlayer) path.pk-em-fl:not(.pk-em-halo)').length;
-    const dots = grid.querySelectorAll('.pk-em-stepdot').length, items = f.querySelectorAll('.pk-em-pbd > ol.pk-em-path > li').length;
+    await at(st); await pickFlow(fl.id);
+    const spots = []; fl.hops.forEach((h, i) => { const n = byId[h.node], s = n && lives(n, st) && spotOf(h.node); if (s) spots.push({ ...s, hop: h, num: String(i + 1) }); });
+    const want = spots.map((s, i) => [spots[i - 1], s]).filter(([a, b]) => a && a.id !== b.id);
+    const lines = [...grid.querySelectorAll('.pk-em-flowlayer:not(.pk-em-integlayer) path.pk-em-fl:not(.pk-em-halo)')];
+    lineCount += lines.length;
+    if (lines.length !== want.length || !lines.every((p, i) => { const q = p.getAttribute('d').match(/-?[\d.]+/g).map(Number);
+        return p.classList.contains(want[i][1].hop.ev || 'records') && near(q[0], q[1], want[i][0].e, 6) && near(q[q.length - 2], q[q.length - 1], want[i][1].e, 6); }))
+      lineBad.push(fl.id + ': ' + lines.map(p => p.getAttribute('class').replace('pk-em-fl ', '')).join(' ') + ', not ' + want.map(w => w[1].hop.ev || 'records').join(' '));
+    const nums = {}; spots.forEach(s => { (nums[s.id] = nums[s.id] || { e: s.e, n: [] }).n.push(s.num); });
+    const dots = [...grid.querySelectorAll('.pk-em-stepdot')], wantDots = Object.values(nums);
+    if (dots.length !== wantDots.length || !dots.every((x, i) => x.textContent === wantDots[i].n.join(', ') && near(parseFloat(x.style.left) + 12, parseFloat(x.style.top) + 9, wantDots[i].e, 3)))
+      dotBad.push(fl.id + ': ' + dots.map(x => x.textContent).join(' '));
+    const items = [...f.querySelectorAll('.pk-em-pbd > ol.pk-em-path > li')];
+    if (items.length !== fl.hops.length || !items.every((li, i) => { const h = fl.hops[i], m = li.querySelector(':scope > .pk-em-conf');
+        return li.querySelector('.pk-em-num').textContent === String(i + 1) && li.querySelector('[data-step]').textContent === (h.label || h.node)
+          && m.classList.contains('pk-em-l' + (level[h.ev] || 0)) && (!h.detail || li.querySelector(':scope > .pk-em-d').textContent === h.detail); })) stepBad.push(fl.id);
+    const toSeq = f.querySelector('.pk-em-ctl .pk-em-seqlink');
+    if (seqAt && !(toSeq && seen(toSeq) && toSeq.getAttribute('href') === seqAt + '#s=' + encodeURIComponent(st) + '&f=' + encodeURIComponent(fl.id) && f.querySelector('.pk-em-pbd a.pk-em-seqlink')))
+      linkBad.push(fl.id + ': ' + (toSeq ? toSeq.getAttribute('href') : 'no link'));
     const places = [...grid.querySelectorAll('.pk-em-place')].map(p => [p, ...p.querySelectorAll(':scope > .pk-em-ph2')]).flat();
-    const full = places.every(e => getComputedStyle(e).opacity === '1');
     const off = [...grid.querySelectorAll('.pk-em-node:not(.pk-em-path) > .pk-em-nh')].map(e => +getComputedStyle(e).opacity);
-    const readable = off.every(o => o >= 0.6 && o <= 0.65);
-    const toSeq = f.querySelector('.pk-em-ctl .pk-em-seqlink'), seqAt = f.getAttribute('data-em-seq');
-    if (seqAt) add('the map links flow "' + fl.label + '" to its sequence', toSeq && seen(toSeq) && toSeq.getAttribute('href') === seqAt + '#s=' + encodeURIComponent(st) + '&f=' + encodeURIComponent(fl.id)
-        && f.querySelector('.pk-em-pbd a.pk-em-seqlink'), toSeq ? toSeq.getAttribute('href') : 'no link');
-    add('flow "' + fl.label + '" is drawn through its hops', dots >= 1 && (fl.hops.length < 2 || lines >= 1) && items === fl.hops.length,
-        lines + ' lines, ' + dots + ' step marks, ' + items + ' steps listed');
-    add('while "' + fl.label + '" is drawn the places keep full strength and other boxes stay readable', full && readable && off.length > 0,
-        places.length + ' place parts at full; ' + off.length + ' boxes dimmed to ' + [...new Set(off)].join('/'));
+    dimmed += off.length;
+    if (!places.every(e => getComputedStyle(e).opacity === '1') || !off.every(o => o >= 0.6 && o <= 0.65)) dimBad.push(fl.id + ': ' + [...new Set(off)].join('/'));
+    if (fl.integ) continue;
     const seenAt = fl.hops.findIndex(h => h.seen);
     if (seenAt >= 0) { const meter = f.querySelector('.pk-em-pbd > ol.pk-em-path > li:nth-child(' + (seenAt + 1) + ') > .pk-em-conf');
       if (meter) { meter.click(); await wait(150); }
@@ -937,6 +998,14 @@ ESTATE = r"""async () => { const d = document, wait = ms => new Promise(r => set
       add('a step with steps inside opens into them', /\d\.1/.test(nums) && f.querySelectorAll('.pk-em-pbd ol.pk-em-path ol.pk-em-path li').length > 0, nums);
       const again = f.querySelector('.pk-em-pbd [data-drill]'); if (again) { again.click(); await wait(150); } }
   }
+  if (flows.length) {
+    const n = flows.length + ' flows and integrations';
+    add('each flow draws a line from box to box along its path, each styled by how we know its step', lineCount > 0 && !lineBad.length, lineBad.slice(0, 4).join('; ') || n + ', ' + lineCount + ' lines');
+    add('each step is numbered on its box', !dotBad.length, dotBad.slice(0, 4).join('; ') || n);
+    add("each flow's panel lists its steps in order, with their words, detail and evidence", !stepBad.length, stepBad.slice(0, 4).join('; ') || n);
+    if (seqAt) add('the map links each flow to its sequence', !linkBad.length, linkBad.slice(0, 4).join('; ') || n);
+    add('while a flow is drawn the places keep full strength and other boxes stay readable', dimmed > 0 && !dimBad.length, dimBad.slice(0, 4).join('; ') || dimmed + ' boxes dimmed');
+  }
   if (fsel) { fsel.value = ''; fsel.dispatchEvent(new Event('change', {bubbles: true})); await wait(150); }
   f.querySelector('[data-em-state="' + M.states[0].id + '"]').click(); await wait(120);
   em('openall').click(); await wait(120);
@@ -944,17 +1013,36 @@ ESTATE = r"""async () => { const d = document, wait = ms => new Promise(r => set
   const runs = [...grid.querySelectorAll('.pk-em-runby')].filter(seen).length;
   add('who runs it shows on the boxes', grid.classList.contains('pk-em-who') && runs > 0 === Object.keys(M.who_runs || {}).length > 0, runs + ' shown');
   em('who').click(); await wait(120);
-  if (em('integ')) { em('integ').click(); await wait(200);
-    const n = +((grid.querySelector('.pk-em-integlayer') || {getAttribute: () => 0}).getAttribute('data-lines') || 0);
-    add('every integration is drawn', n > 0, n + ' lines'); em('integ').click(); await wait(120); }
-  const deep = [...grid.querySelectorAll('.pk-em-node .pk-em-node .pk-em-t')].map(e => e.lastChild && e.lastChild.textContent || '').find(t => /[a-z]{4,}/i.test(t));
+  if (em('integ')) { const lost = []; let total = 0;
+    for (const s of M.states) { await at(s.id); em('openall').click(); await tick();
+      em('integ').click(); await tick();
+      const pairs = {}; flows.filter(fl => fl.integ && lives(fl, s.id)).forEach(fl => { const ends = [fl.from, fl.to].map(id => byId[id]);
+        if (!ends.every(n => n && lives(n, s.id))) return;
+        const [a, b] = ends.map(n => spotOf(n.id)); if (!a || !b || a.id === b.id) return;
+        const k = [a.id, b.id].sort().join('|'); (pairs[k] = pairs[k] || []).push(fl); });
+      const want = Object.values(pairs), drawn = [...grid.querySelectorAll('.pk-em-integlayer path.pk-em-integ')];
+      const counts = [...grid.querySelectorAll('.pk-em-integlayer .pk-em-integn')].map(e => e.textContent).sort();
+      total += drawn.length;
+      if (drawn.length !== want.length || !same(counts, want.filter(p => p.length > 1).map(p => '×' + p.length)) || !drawn.every((p, i) => p.classList.contains(wireEv(want[i])))) lost.push(s.id + ': ' + drawn.length + ' lines, not ' + want.length);
+      em('integ').click(); await tick(); }
+    add('at each point in time a line joins every pair of boxes an integration joins, with how many', total > 0 && !lost.length, lost.join('; ') || total + ' lines');
+    await at(M.states[0].id); }
   em('foldall').click(); await wait(150);
-  if (deep) { const word = deep.match(/[a-z]{4,}/i)[0], q = em('q');
-    q.value = word; q.dispatchEvent(new Event('input', {bubbles: true})); await wait(450);
-    const hits = [...grid.querySelectorAll('.pk-em-match')], dim = [...grid.querySelectorAll('.pk-em-nomatch > .pk-em-nh')].map(e => +getComputedStyle(e).opacity);
-    add('finding opens what holds a match, marks it and dims the rest', hits.length > 0 && hits.every(seen) && dim.every(o => o < 1),
-        word + ': ' + hits.length + ' found, ' + dim.length + ' dimmed');
-    q.value = ''; q.dispatchEvent(new Event('input', {bubbles: true})); await wait(350); }
+  { // a word from a box inside a box: every box that holds it is drawn and marked
+    const isBox = n => n && n.kind !== 'layer' && n.kind !== 'env' && n.kind !== 'place';
+    const hay = n => [n.label, n.sub, n.role, n.kindLabel, ...(n.sw || []).map(i => M.software[i] ? M.software[i].name + ' ' + (M.software[i].version || '') : i), ...(n.facts || []).flat()].filter(Boolean).join(' ').toLowerCase();
+    const s0 = M.states[0].id, up = n => { const l = []; for (let p = parentOf[n.id]; p; p = parentOf[p.id]) l.push(p); return l; };
+    let word = '', deep = null;
+    for (const n of nodes) { if (!isBox(n) || !isBox(parentOf[n.id]) || !lives(n, s0)) continue;
+      const w = (String(n.label).toLowerCase().match(/[a-z]{4,}/g) || []).find(x => !up(n).some(p => hay(p).includes(x))); if (w) { word = w; deep = n; break; } }
+    if (word) { const q = em('q');
+      q.value = word; q.dispatchEvent(new Event('input', {bubbles: true})); await wait(350); await tick();
+      const want = nodes.filter(n => isBox(n) && lives(n, s0) && hay(n).includes(word) && findable(n, p => hay(p).includes(word)));
+      const hits = [...grid.querySelectorAll('.pk-em-node.pk-em-match')], got = hits.map(e => e.getAttribute('data-id')).filter(id => byId[id]);
+      const dim = [...grid.querySelectorAll('.pk-em-nomatch > .pk-em-nh')].map(e => +getComputedStyle(e).opacity);
+      add('finding opens what holds each match, marks every match and dims the rest', got.includes(deep.id) && same(got, want.map(n => n.id)) && hits.every(seen) && dim.length > 0 && dim.every(o => o < 1),
+          word + ': ' + got.length + ' marked of ' + want.length + ' in the model, ' + dim.length + ' dimmed');
+      q.value = ''; q.dispatchEvent(new Event('input', {bubbles: true})); await wait(350); } }
   if (em('mode')) { const sel = em('mode'), opts = [...sel.options].map(o => o.value).filter(Boolean);
     const want = opts[opts.length - 1]; em('openall').click(); await wait(100);
     sel.value = want; sel.dispatchEvent(new Event('change', {bubbles: true})); await wait(200);
@@ -1004,6 +1092,15 @@ ESTATE = r"""async () => { const d = document, wait = ms => new Promise(r => set
       pop.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true})); await wait(120);
       add('Escape closes it', !seen(pop)); }
     if (location.protocol === 'file:') add('the view is kept in the address', /(^|&)n=/.test(location.hash.slice(1)) && /(^|&)s=/.test(location.hash.slice(1)), location.hash); }
+  { // a detail's evidence is the box's own, or the best of the sources it cites itself
+    const told = {}, wrong = [], T = M.text || {};
+    nodes.forEach(n => { if (n.kind === 'layer' || n.kind === 'env' || !live0(n)) return;
+      const ev = n.ev || (n.prov || []).map(id => (M.provenance[id] || {}).ev).sort((a, b) => (level[b] || 0) - (level[a] || 0))[0];
+      if (ev) (told[ev] = told[ev] || []).push(n); });
+    const read = Object.entries(told).flatMap(([ev, list]) => list.slice(0, 3).map(n => [ev, n]));
+    for (const [ev, n] of read) { await go(n.id); const m = f.querySelector('.pk-em-pbd .pk-em-howknow .pk-em-conf');
+      if (!m || !m.classList.contains('pk-em-l' + level[ev]) || !m.parentElement.textContent.includes(T.evidence[ev])) wrong.push(n.id + ': ' + (m ? m.parentElement.textContent : 'nothing') + ', not ' + ev); }
+    if (read.length) add("a box's detail says how well its own sources know it", !wrong.length, wrong.join('; ') || read.map(([ev, n]) => n.id + ' ' + ev).join(', ')); }
   const asker = nodes.find(n => (n.open_q || []).length && live0(n));
   if (asker) { await go(asker.id);
     const asks = [...f.querySelectorAll('.pk-em-pbd .pk-em-asks li')].map(e => e.textContent);
@@ -1032,7 +1129,9 @@ ESTATE = r"""async () => { const d = document, wait = ms => new Promise(r => set
   if (geo) { geo.click(); await wait(120); const g2 = grid.querySelector('[data-geo="' + geo.getAttribute('data-geo') + '"]');
     add('a geography folds its places and hosting', g2.getAttribute('aria-expanded') === 'false'); g2.click(); await wait(100);
     grid.querySelector('[data-geoall]').click(); await wait(120);
-    add('Hosting folds every geography at once', [...grid.querySelectorAll('[data-geo]')].every(b => b.getAttribute('aria-expanded') === 'false') && !grid.querySelector('.pk-em-place'));
+    const inGeo = new Set((M.geos || []).flatMap(g => g.places || []));
+    add('Hosting folds every geography at once', [...grid.querySelectorAll('[data-geo]')].every(b => b.getAttribute('aria-expanded') === 'false')
+        && ![...grid.querySelectorAll('.pk-em-place')].some(e => inGeo.has(e.getAttribute('data-id'))));
     grid.querySelector('[data-geoall]').click(); await wait(120); }
   return out; }"""
 ESTATE_PRINT = r"""() => { const f = document.querySelector('figure.pk-estate:not(.pk-em-seqfig)'); if (!f) return null;
@@ -1041,6 +1140,33 @@ ESTATE_PRINT = r"""() => { const f = document.querySelector('figure.pk-estate:no
 
 
 ESTATE = ESTATE.replace("@MODEL@", MODEL)
+
+
+# A figure that opens filling the window covers the page beneath it. The
+# checks of that page need it out of the way, as a reader would put it: by its
+# own control, which puts it back for the checks of the figure itself.
+FILL_STATE = r"""() => { const f = document.querySelector('figure.pk-estate[data-pk-fill="on"]'); if (!f || innerWidth <= 640) return null;
+  const r = f.getBoundingClientRect(), b = f.querySelector('[data-em="fill"]');
+  const over = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+  return {filled: f.classList.contains('pk-em-filled'), pressed: !!b && b.getAttribute('aria-pressed') === 'true',
+          covers: r.left <= 0.5 && Math.abs(r.width - innerWidth) <= 1 && r.height >= innerHeight - 60 && f.contains(over),
+          held: getComputedStyle(document.documentElement).overflowY === 'hidden'}; }"""
+FILL_SET = r"""async (on) => { const b = document.querySelector('figure.pk-estate[data-pk-fill="on"] [data-em="fill"]');
+  if (b && (b.getAttribute('aria-pressed') === 'true') !== on) b.click();
+  scrollTo({top: 0, behavior: 'instant'}); await new Promise(r => setTimeout(r, 200)); }"""
+
+
+def fill_checks(pg, frame) -> list:
+    """Whether a figure that opens filling the window does, and gives the page back; leaves it given back."""
+    frame.wait_for_function(ESTATE_READY, timeout=5000)
+    was = frame.evaluate(FILL_STATE)
+    if not was:
+        return []
+    frame.evaluate(FILL_SET, False)
+    now = frame.evaluate(FILL_STATE)
+    return [["a figure that opens filling the window covers it, and its control gives the page back",
+             was["filled"] and was["pressed"] and was["covers"] and was["held"]
+             and not (now["filled"] or now["pressed"] or now["held"]), f"{was} then {now}"]]
 
 
 def estate_checks(pg, frame, mode: str) -> list:
@@ -1069,9 +1195,12 @@ SEQUENCE = r"""async () => { const d = document, wait = ms => new Promise(r => s
   const seen = e => !!e && e.getClientRects().length > 0 && e.getBoundingClientRect().height > 0;
   const sel = f.querySelector('[data-em="flow"]'), base = f.getAttribute('data-em-map');
   const lives = (n, st) => !n || !n['in'] || n['in'].includes(st);
-  const pickState = async st => { f.querySelector('[data-em-state="' + st + '"]').click(); await wait(150); };
-  const pick = async id => { sel.value = id; sel.dispatchEvent(new Event('change', {bubbles: true})); await wait(200); };
-  const steps = fl => fl.hops.map((h, i) => ({ hop: h, num: String(i + 1) }));
+  const tick = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+  const pickState = async st => { f.querySelector('[data-em-state="' + CSS.escape(st) + '"]').click(); await tick(); };
+  const pick = async id => { sel.value = id; sel.dispatchEvent(new Event('change', {bubbles: true})); await tick(); };
+  const level = { unknown: 0, inferred: 1, records: 2, measured: 3 }, order = M.states.map(s => s.id), boxOf = id => M.boxes[id] || { label: id };
+  // The point in time a link opens the map at: this one if the flow and the box are both there, else the first at which they are, else the flow's first.
+  const opensAt = (fl, st, node) => [st, ...order].find(x => lives(fl, x) && lives(M.boxes[node], x)) || order.find(x => lives(fl, x)) || st;
   if (innerWidth <= 640) {
     const items = f.querySelectorAll('.pk-es-steps ol.pk-em-path > li').length, fl = M.flows.find(x => x.id === sel.value);
     add('on a phone the chosen flow shows as a list of its steps', seen(app) && !seen(canvas) && !seen(list) && fl && items === fl.hops.length,
@@ -1080,36 +1209,62 @@ SEQUENCE = r"""async () => { const d = document, wait = ms => new Promise(r => s
   add('the page of sequences replaces its lists with the drawing', f.classList.contains('pk-es-on') && seen(app) && seen(canvas) && !seen(list));
   if (f.hasAttribute('data-pk-fill')) { const r = f.getBoundingClientRect();
     add('a page of sequences gives them the window', r.left <= 0.5 && Math.abs(r.width - innerWidth) <= 1 && r.height >= innerHeight - 60, Math.round(r.width) + ' x ' + Math.round(r.height)); }
-  const opened = M.flows.filter(fl => !fl.integ).concat(M.flows.filter(fl => fl.integ).slice(0, 3));
-  let drawn = 0, ordered = 0, styled = 0, clear = 0, linked = 0, listed = 0;
-  const bad = [];
-  for (const fl of opened) {
-    const st = M.states.map(s => s.id).find(s => lives(fl, s) && fl.hops.every(h => lives(M.boxes[h.node], s))) || (fl.in || [M.states[0].id])[0];
-    await pickState(st); await pick(fl.id);
-    const cols = [...f.querySelectorAll('.pk-es-col')].map(c => c.getAttribute('data-node'));
-    const want = [...new Set(fl.hops.map(h => h.node))];
-    const paths = [...f.querySelectorAll('.pk-es-body > svg path.pk-em-fl:not(.pk-em-halo)')];
-    const msgs = [...f.querySelectorAll('.pk-es-msg')], items = f.querySelectorAll('.pk-es-steps ol.pk-em-path > li').length;
-    if (cols.length === want.length && msgs.length === fl.hops.length && paths.length === fl.hops.length - 1) drawn++; else bad.push(fl.id + ' drawn');
-    if (cols.join('|') === want.join('|')) ordered++; else bad.push(fl.id + ' order');
-    if (paths.every((p, i) => p.classList.contains(fl.hops[i + 1].ev || 'records'))) styled++; else bad.push(fl.id + ' style');
+  const opened = M.flows, bad = {}, said = (k, what) => (bad[k] = bad[k] || []).push(what);
+  // Everything drawn for the flow now chosen, at the point in time now chosen, against the model.
+  const readFlow = (fl, st, steps) => { const who = fl.id + ' at ' + st;
+    const cols = [...f.querySelectorAll('.pk-es-col')], ids = cols.map(c => c.getAttribute('data-node')), want = [...new Set(steps.map(s => s.hop.node))];
+    const xs = [...f.querySelectorAll('.pk-es-body > svg line.pk-es-life')].map(l => +l.getAttribute('x1'));
+    const paths = [...f.querySelectorAll('.pk-es-body > svg path.pk-em-fl:not(.pk-em-halo)')], msgs = [...f.querySelectorAll('.pk-es-msg')];
+    const items = [...f.querySelectorAll('.pk-es-steps ol.pk-em-path > li')];
+    if (cols.length !== want.length || msgs.length !== steps.length || paths.length !== steps.length - 1) { said('drawn', who); return; }
+    if (ids.join('|') !== want.join('|')) said('order', who);
+    if (!cols.every((c, i) => Math.abs(parseFloat(c.style.left) + parseFloat(c.style.width) / 2 - xs[i]) <= 1 && c.querySelector('b').textContent === boxOf(ids[i]).label
+        && c.classList.contains('pk-es-off') === !lives(M.boxes[ids[i]], st))) said('order', who + ': a column is not over its line, or misnamed');
+    paths.forEach((p, i) => { const a = steps[i].hop.node, b = steps[i + 1].hop.node, q = p.getAttribute('d').match(/-?[\d.]+/g).map(Number);
+      const from = xs[ids.indexOf(a)], to = xs[ids.indexOf(b)], end = q[q.length - 2], off = !lives(M.boxes[a], st) || !lives(M.boxes[b], st);
+      if (Math.abs(q[0] - from) > 1 || Math.abs(end - to) > 6 || !p.getAttribute('marker-end')) said('joined', who + ' step ' + steps[i + 1].num);
+      if (p.classList.contains('pk-es-offline') !== off || (!off && !p.classList.contains(steps[i + 1].hop.ev || 'records'))) said('styled', who + ' step ' + steps[i + 1].num); });
+    // Each step: its number, words and evidence, its detail under its own words and above the next step's.
+    const dets = [...f.querySelectorAll('.pk-es-det')];
+    steps.forEach((s, i) => { const h = s.hop, words = h.label || boxOf(h.node).label, told = (h.detail || '') + (h.seen ? T.seen + ': ' + h.seen : '');
+      const row = msgs[i].getBoundingClientRect(), next = msgs[i + 1] ? msgs[i + 1].getBoundingClientRect().top : Infinity;
+      const under = dets.filter(e => { const t = e.getBoundingClientRect().top; return t >= row.bottom - 1 && t < next; });
+      [msgs[i], items[i]].forEach(e => { if (!e) return; const m = e.querySelector('.pk-em-conf');
+        if (e.querySelector('.pk-es-n').textContent !== s.num || e.querySelector('.pk-es-ml').textContent !== words) said('words', who + ' step ' + s.num);
+        if (!m.classList.contains('pk-em-l' + (level[h.ev] || 0))) said('meter', who + ' step ' + s.num); });
+      if (under.map(e => e.textContent).join('') !== told) said('detail', who + ' step ' + s.num);
+      const prev = i ? steps[i - 1].hop.node : null, here = boxOf(h.node).label, route = prev && prev !== h.node ? boxOf(prev).label + ' → ' + here : here;
+      if (items[i] && (!items[i].querySelector('.pk-es-route').textContent.startsWith(route) || (told && !items[i].textContent.includes(told)))) said('listed', who + ' step ' + s.num); });
+    if (items.length !== steps.length) said('listed', who + ': ' + items.length + ' steps');
     // Every label and detail sits below the one before it: nothing overlaps.
-    const boxes = [...f.querySelectorAll('.pk-es-msg, .pk-es-det')].map(e => e.getBoundingClientRect());
-    if (boxes.every((r, i) => !i || r.top >= boxes[i - 1].bottom - 1)) clear++; else bad.push(fl.id + ' overlap');
-    if (items === fl.hops.length) listed++; else bad.push(fl.id + ' list');
-    if (base) { const links = [...f.querySelectorAll('a.pk-es-col, a.pk-es-ml')];
-      const ok = links.length === cols.length + 2 * fl.hops.length && links.every(a => { const h = a.getAttribute('href'), q = new URLSearchParams(h.split('#')[1] || '');
-        const node = a.classList.contains('pk-es-col') ? a.getAttribute('data-node') : null;
-        return h.startsWith(base + '#') && q.get('f') === fl.id && M.states.some(s => s.id === q.get('s')) && (!node || q.get('n') === node) && M.boxes[q.get('n')]; });
-      if (ok) linked++; else bad.push(fl.id + ' links'); }
-  }
-  const n = opened.length;
-  add('each flow draws a column per box on its path and an arrow per step', drawn === n, drawn + ' of ' + n + (bad.length ? '; ' + bad.join(', ') : ''));
-  add('the columns are in the order the path first reaches each box', ordered === n, ordered + ' of ' + n);
-  add('each arrow is drawn by how we know its step', styled === n, styled + ' of ' + n);
-  add('no step\'s words lie over another\'s', clear === n, clear + ' of ' + n);
-  add('each flow\'s steps are listed below the drawing', listed === n, listed + ' of ' + n);
-  if (base) add('every column and step links to its box on the map, with the flow and a point in time', linked === n, linked + ' of ' + n);
+    const rects = [...f.querySelectorAll('.pk-es-msg, .pk-es-det')].map(e => e.getBoundingClientRect());
+    if (!rects.every((r, i) => !i || r.top >= rects[i - 1].bottom - 1)) said('clear', who);
+    if (base) { const links = [...cols.map((a, i) => [a, ids[i]]), ...msgs.concat(items).map((e, i) => [e.querySelector('a.pk-es-ml'), steps[i % steps.length].hop.node])];
+      links.forEach(([a, node]) => { const href = a && a.getAttribute('href');
+        if (href !== base + '#s=' + encodeURIComponent(opensAt(fl, st, node)) + '&f=' + encodeURIComponent(fl.id) + '&n=' + encodeURIComponent(node)) said('linked', who + ': ' + href); }); } };
+  const plain = fl => fl.hops.map((h, i) => ({ hop: h, num: String(i + 1) }));
+  let drawings = 0;
+  for (const fl of opened) {
+    // Where it all exists, then at each point in time at which a box on its path does not.
+    const whole = order.find(s => lives(fl, s) && fl.hops.every(h => lives(M.boxes[h.node], s))) || (fl.in || [order[0]])[0];
+    for (const st of [whole, ...order.filter(s => s !== whole && fl.hops.some(h => !lives(M.boxes[h.node], s)))]) {
+      await pickState(whole); await pick(fl.id); if (st !== whole) await pickState(st);
+      readFlow(fl, st, plain(fl)); drawings++; } }
+  const n = opened.length + ' flows and integrations, ' + drawings + ' drawings', tell = (what, k) => add(what, !bad[k], bad[k] ? bad[k].slice(0, 4).join('; ') : n);
+  tell('each flow draws a column per box on its path and an arrow per step', 'drawn');
+  tell('the columns are in the order the path first reaches each box, each named, and marked when not there', 'order');
+  tell('each arrow runs from the column of the step before to its own', 'joined');
+  tell('each arrow is drawn by how we know its step, or as not there', 'styled');
+  tell("each step has its own number and words", 'words');
+  tell("each step's meter shows how we know it", 'meter');
+  tell("each step's detail sits under its own words", 'detail');
+  tell('no step\'s words lie over another\'s', 'clear');
+  tell("each flow's steps are listed below the drawing, with where each comes from and goes to", 'listed');
+  if (base) tell('every column and step links to its box on the map, at a point in time when the flow and the box are there', 'linked');
+  { const wrong = []; for (const s of order) { await pickState(s); await pick((M.flows.find(fl => lives(fl, s)) || M.flows[0]).id);
+      const want = M.flows.filter(fl => lives(fl, s) || fl.id === sel.value).map(fl => fl.id).sort().join('|'), got = [...sel.options].map(o => o.value).sort().join('|');
+      if (want !== got) wrong.push(s); }
+    add('the chooser lists the flows there at the point in time chosen, and no other', !wrong.length, wrong.join(', ') || order.length + ' points in time'); }
   const longest = opened.slice().sort((a, b) => b.hops.length - a.hops.length)[0];
   if (longest) { await pickState((longest.in || [M.states[0].id])[0]); await pick(longest.id);
     // A short window, so even a short flow has steps to scroll past; scroll
@@ -1134,12 +1289,15 @@ SEQUENCE = r"""async () => { const d = document, wait = ms => new Promise(r => s
     const col = f.querySelector('.pk-es-col[data-node="' + CSS.escape(gap[2]) + '"]');
     add('a box on the path that does not exist then is drawn as such', col && col.classList.contains('pk-es-off') && col.textContent.includes(T.notNow), gap[0].id + ' at ' + gap[1] + ': ' + gap[2]); }
   const deep = M.flows.find(fl => fl.hops.some(h => h.sub));
-  if (deep) { await pickState((deep.in || [M.states[0].id])[0]); await pick(deep.id);
+  if (deep) { await pickState((deep.in || [order[0]])[0]); await pick(deep.id);
     const at = deep.hops.findIndex(h => h.sub), drill = f.querySelector('.pk-es-msg [data-drill]');
     drill.click(); await wait(200);
     const nums = [...f.querySelectorAll('.pk-es-msg .pk-es-n')].map(e => e.textContent);
     const want = deep.hops.length - 1 + deep.hops[at].sub.length;
     add('a step with steps inside opens into them', nums.includes((at + 1) + '.1') && nums.length === want, nums.join(' '));
+    Object.keys(bad).forEach(k => { delete bad[k]; });
+    readFlow(deep, (deep.in || [order[0]])[0], plain(deep).flatMap((s, i) => i === at ? s.hop.sub.map((x, j) => ({ hop: x, num: s.num + '.' + (j + 1) })) : [s]));
+    add('and each step inside is drawn, joined, worded and listed like any other', !Object.keys(bad).length, Object.entries(bad).map(([k, v]) => k + ' ' + v[0]).join('; ') || deep.id);
     const shut = f.querySelector('.pk-es-msg [data-drill][aria-expanded="true"]'); if (shut) { shut.click(); await wait(150); }
     add('and closes again', f.querySelectorAll('.pk-es-msg').length === deep.hops.length); }
   const told = M.flows.find(fl => fl.hops.some(h => h.seen));
@@ -1409,11 +1567,17 @@ TERM_PICK = r"""async (kind) => { const d = document;
   const data = JSON.parse((d.getElementById('pk-refdata') || {}).textContent || '{}');
   const hrefOf = a => a.getAttribute('href') || a.getAttribute('data-pk-href') || '';
   const shut = a => !!a.closest('.pk-tab[hidden], tr.pk-more, details:not([open])');
-  const a = [...d.querySelectorAll('a.pk-term[data-pk-ref]')].find(a => !shut(a) && hrefOf(a).startsWith('#') === (kind === 'here'));
+  // A term in a part not shown: show that part first, as a reader would. Then
+  // only one that can be seen will do: an estate figure's lists, say, hold
+  // terms too, and are hidden while its diagram shows.
+  let a = null;
+  for (const t of d.querySelectorAll('a.pk-term[data-pk-ref]')) {
+    if (shut(t) || hrefOf(t).startsWith('#') !== (kind === 'here')) continue;
+    const part = t.closest('.pk-part[hidden]');
+    if (part) { const l = [...d.querySelectorAll('.pk-panel .pk-a1')].find(x => hrefOf(x) === '#' + part.id); if (l) { l.click(); await new Promise(r => setTimeout(r, 300)); } }
+    if (t.getClientRects().length && getComputedStyle(t).visibility === 'visible') { a = t; break; }
+  }
   if (!a) return null;
-  // A term in a part not shown: show that part first, as a reader would.
-  const part = a.closest('.pk-part[hidden]');
-  if (part) { const l = [...d.querySelectorAll('.pk-panel .pk-a1')].find(x => hrefOf(x) === '#' + part.id); if (l) { l.click(); await new Promise(r => setTimeout(r, 300)); } }
   a.setAttribute('data-probe-term', kind);
   const e = data[a.dataset.pkRef] || {};
   return {key: e.k || '', text: e.t || '', target: hrefOf(a).slice(1)}; }"""
@@ -1498,9 +1662,13 @@ def run(page_path: Path, shots: Path | None, chromium: str | None, webkit: str |
                     if shots:
                         pg.screenshot(path=str(shots / f"{page_path.stem}-{name}-{width}-{mode}.png"))
                     try:
-                        checks = frame.evaluate(CHECKS)
+                        checks = fill_checks(pg, frame)
+                    except Exception as e:
+                        checks = [["a figure that fills the window", False, str(e).splitlines()[0][:160]]]
+                    try:
+                        checks += frame.evaluate(CHECKS)
                     except Exception as e:  # the page navigated away or broke mid-check
-                        checks = [["the page's checks ran to the end", False, str(e).splitlines()[0][:160]]]
+                        checks.append(["the page's checks ran to the end", False, str(e).splitlines()[0][:160]])
                     try:
                         checks += link_checks(pg, frame, mode)
                     except Exception as e:
@@ -1526,6 +1694,7 @@ def run(page_path: Path, shots: Path | None, chromium: str | None, webkit: str |
                     except Exception as e:
                         checks.append(["a map of places", False, str(e).splitlines()[0][:160]])
                     try:
+                        frame.evaluate(FILL_SET, True)
                         checks += estate_checks(pg, frame, mode)
                     except Exception as e:
                         checks.append(["an estate map", False, str(e).splitlines()[0][:160]])
@@ -1533,6 +1702,11 @@ def run(page_path: Path, shots: Path | None, chromium: str | None, webkit: str |
                         checks += sequence_checks(pg, frame, mode)
                     except Exception as e:
                         checks.append(["a page of sequences", False, str(e).splitlines()[0][:160]])
+                    try:
+                        frame.wait_for_function(ESTATE_READY, timeout=5000)
+                        frame.evaluate(FILL_SET, False)
+                    except Exception as e:
+                        checks.append(["leaving the filled view", False, str(e).splitlines()[0][:160]])
                     try:
                         checks += hero_checks(pg, frame, mode)
                     except Exception as e:

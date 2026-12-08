@@ -143,3 +143,11 @@
   colour of the worst of it. The mark's tooltip counts the two apart, the
   "Inside" table shows the same marks, and the key explains the arrow
   (`thresholds.insideText`). Before, the i took the worst of both.
+- `tools/probe.py` reads an estate map and its page of sequences against the
+  model the page carries: every column, box, mark of change, support mark and
+  integration line, what finding opens, each flow's arrows, numbers, words,
+  details, evidence and links, and the chooser. Before, several of these were
+  only counted. It clicks only a defined term that can be seen, and leaves
+  a figure that fills the window before it tests the page beneath.
+  `examples/estate_table.py` builds such a page: a map that fills the window,
+  then a table with a defined term.
