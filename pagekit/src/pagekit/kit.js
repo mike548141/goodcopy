@@ -1560,7 +1560,7 @@ on("inpane", openPane);
  * copied, the copy icon, and the places no copy button goes. */
 var COPY_OFF = '[data-pk-copy="off"], [data-pk="off"], .pk-panel, .pk-pane, .pk-float, .pk-copymenu, button, a';
 var toast = null, toastT = 0;
-ICON.copy = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="12" rx="2"/><path d="M15.5 8.5V5.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h2"/></svg>';
+ICON.copy = '<svg class="pk-svg" viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="12" rx="2"/><path d="M15.5 8.5V5.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h2"/></svg>';
 function notify(msg) {
   if (!toast) { toast = el("div", "pk-toast"); toast.setAttribute("role", "status"); doc.body.appendChild(toast); }
   toast.textContent = msg;
@@ -2021,7 +2021,7 @@ on("built", initBlockCopy);
  * its address through to the page (seen in the same measurement).
  * Off for one heading, or everything inside an element, with
  * data-pk-link="off". */
-ICON.link = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.6 13.4a4.2 4.2 0 0 0 6 0l3.2-3.2a4.2 4.2 0 0 0-6-6l-1.4 1.4"/><path d="M13.4 10.6a4.2 4.2 0 0 0-6 0l-3.2 3.2a4.2 4.2 0 0 0 6 6l1.4-1.4"/></svg>';
+ICON.link = '<svg class="pk-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.6 13.4a4.2 4.2 0 0 0 6 0l3.2-3.2a4.2 4.2 0 0 0-6-6l-1.4 1.4"/><path d="M13.4 10.6a4.2 4.2 0 0 0-6 0l-3.2 3.2a4.2 4.2 0 0 0 6 6l1.4-1.4"/></svg>';
 /* Not on the page's furniture (its own side panes, toolbars and dialogs, as
  * search leaves them out too), nor on a heading inside a figure, which labels
  * part of a picture rather than a section. */
@@ -2221,8 +2221,14 @@ EM_ICONS.site = EM_ICONS.place;
 EM_ICONS.host = EM_ICONS.server;
 
 /* ── building elements ── */
+/* A drawing made here keeps its own size whatever the page says of its
+ * drawings (.pk-svg): the size it is given, or the one its rule sets. */
 function emMk(tag, cls, attrs, kids) {
   var svg = tag.charAt(0) === "@", n = svg ? doc.createElementNS(EM_SVG, tag.slice(1)) : doc.createElement(tag);
+  if (tag === "@svg") {
+    cls = cls ? "pk-svg " + cls : "pk-svg";
+    ["width", "height"].forEach(function (k) { if (attrs && attrs[k]) n.style.setProperty("--pk-svg-" + k.charAt(0), attrs[k] + "px"); });
+  }
   if (cls) n.setAttribute("class", cls);
   for (var k in attrs || {}) {
     var val = attrs[k];

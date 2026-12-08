@@ -229,3 +229,8 @@
 - Estate maps: a long choice in a list of flows stops short of the arrow, and
   on a phone the page of sequences has no control to fill the window, which a
   phone never does.
+- The kit's own icons and lines among a page's content (the copy and link
+  buttons, the estate map's and the sequences') keep their size whatever the
+  page's rules for its drawings say. A rule on `figure svg` that set a width
+  used to reach them too. A page that means to change the size of one sets
+  `--pk-svg-w` on it (and `--pk-svg-h` where it is not square).

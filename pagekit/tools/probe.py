@@ -53,6 +53,7 @@ from __future__ import annotations
 import argparse
 import glob
 import json
+import re
 import sys
 from pathlib import Path
 from urllib.parse import quote, unquote, urlparse
@@ -319,6 +320,56 @@ def feature_checks(browser, html: str, errors: list) -> list:
         ["each feature carried acts as it does with the whole kit", built == [f for f in uses if f in carried],
          "acted: " + (", ".join(built) or "none")],
     ]
+
+
+# A page's own rules for its drawings, the plain form and a stronger one, each
+# with the widest reach a rule of that weight can have, and a figure of two
+# drawings (each gets its own button, inside the figure) for them to style.
+DRAWING_RULES = {
+    "a plain rule": "figure svg, body svg { display: inline-block; width: 100%; height: auto; min-width: 700px; margin: 30px; }",
+    "a stronger rule": "figure .drawing svg, body:not(.other) svg { display: inline-block; width: 100%; height: auto; min-width: 700px;"
+                       " min-height: 300px; max-width: 900px; max-height: 800px; margin: 30px; }",
+}
+DRAWING_FIGURE = ('<figure id="probe-own"><div class="drawing">' + '<div><svg viewBox="0 0 800 300"><rect width="800" height="300"/></svg></div>' * 2
+                  + "</div></figure><h2>Probe</h2><pre>a line to copy</pre>")
+KIT_DRAWINGS = r"""async () => {
+  const d = document, wait = ms => new Promise(r => setTimeout(r, ms)), t0 = Date.now();
+  while (d.querySelector('.pk-estate.pk-em-wait') && Date.now() - t0 < 8000) await wait(60);
+  // A flow drawn on the map, so that its lines are there to read.
+  const s = d.querySelector('.pk-estate.pk-em-on [data-em="flow"]'), o = s && [...s.options].find(x => x.value);
+  if (o) { s.value = o.value; s.dispatchEvent(new Event('change', {bubbles: true})); }
+  await wait(500);
+  const own = d.querySelector('#probe-own svg').getBoundingClientRect();
+  return {own: own.width, kit: [...d.querySelectorAll('.pk-copybtn svg, .pk-blockcopy svg, .pk-linkbtn svg, .pk-estate svg')].map(s => {
+    const r = s.getBoundingClientRect(), p = s.parentElement, q = p.getBoundingClientRect();
+    return {who: (p.getAttribute('class') || p.tagName).split(' ')[0] + '/' + (s.getAttribute('class') || '').replace(/^pk-svg ?/, ''),
+      w: Math.round(r.width * 10) / 10, h: Math.round(r.height * 10) / 10, dx: Math.round(r.left - q.left), dy: Math.round(r.top - q.top),
+      fits: p.tagName !== 'BUTTON' || (r.left >= q.left && r.right <= q.right && r.top >= q.top && r.bottom <= q.bottom)}; })};
+}"""
+
+
+def drawing_rule_checks(browser, html: str, errors: list) -> list:
+    """The kit's icons and lines, with and without a page's rules for its own drawings."""
+    doc = re.sub(r"<body[^>]*>", lambda m: m.group(0) + DRAWING_FIGURE, pagekit._fit(html, pagekit.FEATURES), count=1)
+    seen = {}
+    for name, rule in (("none", ""), *DRAWING_RULES.items()):
+        ctx = browser.new_context(viewport={"width": 1440, "height": 900})
+        pg = ctx.new_page()
+        pg.on("pageerror", lambda e, n=name: errors.append(f"({n}) {e}"))
+        pg.set_content(doc.replace("</head>", f"<style>{rule}</style></head>", 1))
+        seen[name] = pg.evaluate(KIT_DRAWINGS)
+        ctx.close()
+    plain, out = seen.pop("none"), []
+    for name, got in seen.items():
+        same = len(plain["kit"]) == len(got["kit"])
+        bad = [f"{a['who']} {a['w']}x{a['h']} became {got['kit'][i]['w']}x{got['kit'][i]['h']}"
+               for i, a in enumerate(plain["kit"]) if same and (a != got["kit"][i] or not a["fits"])]
+        kinds = sorted({a["who"] for a in plain["kit"] if a["w"]})
+        out.append([f"{name} for a page's drawings leaves the kit's own icons and lines as they were",
+                    bool(kinds) and got["own"] >= 700 and same and not bad,
+                    f"{len(bad)} of {len(plain['kit'])} changed" + (": " + "; ".join(dict.fromkeys(bad)) if bad else "")[:400]
+                    + f"; the page's own drawing {got['own']:.0f} wide; read {', '.join(kinds)}"])
+    return out
 
 
 PRINT_CHECK = r"""() => [...document.querySelectorAll('.pk-part, .pk-tab')].map(p => p.getBoundingClientRect().height > 0)
@@ -1805,6 +1856,7 @@ def run(page_path: Path, shots: Path | None, chromium: str | None, webkit: str |
             ferrs: list[str] = []
             fc = feature_checks(browser, html, ferrs)
             if fc:
+                fc += drawing_rule_checks(browser, html, ferrs)
                 results.append({"engine": name, "version": browser.version, "width": 1440,
                                 "mode": "features", "errors": ferrs, "checks": fc})
             for width, height in ((1440, 900), (390, 844)):

@@ -61,6 +61,14 @@ h2.pk-part-title .pk-pn { font-size: .9em; color: var(--pk-accent); font-variant
   .pk-js.pk-one.pk-later .pk-hero h1 { font-size: 1.15rem; line-height: 1.3; max-width: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
 
+/* ── the kit's own icons and lines among a page's content ─────────────── */
+/* A page's rule for its drawings ("figure svg", "figure .drawing svg") matches
+ * these too, and no selector here could outweigh every page's. So their size
+ * is held with !important, and set only by --pk-svg-w and --pk-svg-h (the same
+ * as the width when not given; both 100% of the button when neither is). */
+.pk-svg { display: block !important; width: var(--pk-svg-w, 100%) !important; height: var(--pk-svg-h, var(--pk-svg-w, 100%)) !important;
+  min-width: 0 !important; min-height: 0 !important; max-width: none !important; max-height: none !important; margin: 0 !important; }
+
 /* ── the panel: contents, search and controls, down the left ──────────── */
 .pk { --pk-panel-w: 300px; }
 .pk-panel {
@@ -320,7 +328,7 @@ button.pk-inpane { font: inherit; color: var(--pk-accent); background: none; bor
 .pk-copybtn { position: absolute; z-index: 6; width: 32px; height: 32px; padding: 5px; box-sizing: border-box;
   border: 1px solid var(--pk-line); border-radius: 8px; background: var(--pk-bg); color: var(--pk-accent);
   cursor: pointer; opacity: 0; pointer-events: none; transition: opacity .12s ease; box-shadow: 0 1px 4px rgba(0,0,0,.12); }
-.pk-copybtn svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
+.pk-copybtn svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
 .pk-copybtn.pk-on, .pk-copybtn:focus-visible { opacity: 1; pointer-events: auto; }
 .pk-copybtn:hover { border-color: var(--pk-solid); }
 .pk-copybtn:focus-visible { outline: 3px solid var(--pk-solid); outline-offset: 2px; }
@@ -345,7 +353,7 @@ button.pk-inpane { font: inherit; color: var(--pk-accent); background: none; bor
 .pk-blockcopy { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; font: inherit; font-size: .82rem;
   line-height: 1.3; color: var(--pk-ink, inherit); background: var(--pk-bg, transparent); border: 1px solid var(--pk-line);
   border-radius: 6px; cursor: pointer; }
-.pk-blockcopy svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
+.pk-blockcopy svg { --pk-svg-w: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
 .pk-blockcopy:hover { border-color: var(--pk-solid); }
 .pk-blockcopy:focus-visible { outline: 3px solid var(--pk-solid); outline-offset: 2px; }
 @media print { .pk-blockbar { display: none; } }
@@ -356,7 +364,7 @@ button.pk-inpane { font: inherit; color: var(--pk-accent); background: none; bor
 .pk-linkbtn { display: inline-flex; vertical-align: middle; width: 1.35em; height: 1.35em; max-width: 26px; max-height: 26px;
   margin: -.1em 0 0 .35em; padding: 2px; box-sizing: border-box; border: 0; border-radius: 6px; background: none;
   color: var(--pk-accent); cursor: pointer; opacity: 0; transition: opacity .12s ease; }
-.pk-linkbtn svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.pk-linkbtn svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 :is(h2, h3, h4, summary):hover > .pk-linkbtn, .pk-linkbtn:focus-visible { opacity: 1; }
 .pk-linkbtn:hover { background: var(--pk-surface); }
 .pk-linkbtn:focus-visible { outline: 3px solid var(--pk-solid); outline-offset: 1px; }
@@ -567,7 +575,7 @@ html.pk-em-fill, html.pk-em-fill body { overflow: hidden; }
 .pk-em-tog { flex: none; width: 20px; border: 0; padding: 1px 0 0; background: transparent; color: var(--em-muted); cursor: pointer; }
 .pk-em-tog[disabled] { visibility: hidden; }
 .pk-em-ico { flex: 0 0 18px; height: 18px; margin-top: 1px; color: var(--em-brand); }
-.pk-em-ico svg { display: block; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.pk-em-ico svg { --pk-svg-w: 18px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 .pk-em-txt { flex: 1; min-width: 0; cursor: pointer; }
 .pk-em-t { display: block; font-size: 13px; font-weight: 650; overflow-wrap: anywhere; }
 .pk-em-s { display: block; font-size: 12px; color: var(--em-muted); overflow-wrap: anywhere; }
@@ -594,9 +602,9 @@ html.pk-em-fill, html.pk-em-fill body { overflow: hidden; }
 .pk-em-in.pk-em-red { background: var(--em-red); }
 .pk-em-in.pk-em-ext { border: 1.5px solid var(--em-red); border-radius: 3px; color: var(--em-red); }
 .pk-em-in.pk-em-amber { border: 1.5px solid var(--em-amber); background: var(--em-amber-bg); color: var(--em-amber); }
-.pk-em-in svg { display: block; flex: none; width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.pk-em-in svg { --pk-svg-w: 10px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .pk-em-sm .pk-em-in { right: -8px; bottom: -6px; width: 12px; height: 12px; }
-.pk-em-sm .pk-em-in svg { width: 8px; height: 8px; }
+.pk-em-sm .pk-em-in svg { --pk-svg-w: 8px; }
 .pk-em-legend .pk-em-info { margin-right: 3px; }
 .pk-em-tag { display: inline-block; margin: 2px 4px 0 0; padding: 0 5px; border-radius: 4px; font-size: 10.5px; font-weight: 700; vertical-align: 1px; }
 .pk-em-t-off { background: var(--em-surface-2); color: var(--em-muted); }

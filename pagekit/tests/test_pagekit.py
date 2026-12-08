@@ -654,6 +654,17 @@ def test_a_feature_is_found_in_the_markup_and_only_there(feature):
     assert feature not in kit.features_needed(wrap(no)), f"{feature} found in {no}"
 
 
+def test_an_icon_among_a_pages_content_takes_its_size_only_from_the_kit():
+    js, css = kit._read("kit.js"), kit._read("kit.css")
+    optional = re.findall(r"/\* pk:feature [\w-]+ \*/(.*?)/\* pk:end", js, flags=re.S)
+    icons = [m for part in optional for m in re.findall(r"= '<svg[^>]*>", part)]
+    assert len(icons) >= 2 and all('class="pk-svg"' in m for m in icons), icons
+    optional = re.findall(r"/\* pk:feature [\w-]+ \*/(.*?)/\* pk:end", css, flags=re.S)
+    sized = [m.group(1).strip() for part in optional for m in re.finditer(r"([^{}]*\bsvg) \{([^}]*)\}", part)
+             if re.search(r"(?<![\w-])(width|height):", m.group(2))]
+    assert [x.split("\n")[-1] for x in sized] == [".pk-map > svg"], "a drawing, not an icon"
+
+
 def test_a_page_carries_only_the_features_its_content_uses():
     small = kit.page("A walk", body="<h2>Start</h2><p>At the wharf.</p><h2>Finish</h2><p>At the point.</p>")
     assert kit.features_carried(small) == ["section-links"]

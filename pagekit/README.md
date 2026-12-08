@@ -563,6 +563,10 @@ The probe uses Playwright's builds of both, not the installed browsers.
   stripped before a page ships, and a test holds that.
 - A page's own furniture (its side pane `.pane`, toolbars, headings inside a
   `figure`) gets no kit controls; search leaves the same things out.
+- An icon the kit puts among a page's content carries the class `pk-svg`, and
+  its size is set by `--pk-svg-w` and `--pk-svg-h`, never by `width`: a page's
+  rule for its drawings (`figure svg`, `figure .drawing svg`) matches the icon
+  too, and outweighs the kit's.
 - A check that copies must use real mouse clicks (a browser only copies in
   answer to one); a check must wait for the page to act, not for something
   that was already on screen; prove each new check by breaking the feature.

@@ -80,6 +80,20 @@
 - A long choice in a list of flows ran under the arrow, and a phone showed a
   control to fill the window that did nothing there.
 
+## Icons that took the size of a page's drawings
+
+- A page's rule for its drawings (`figure svg`, or a stronger one such as
+  `figure .drawing svg`) also matched the icon in a button the kit had put in the
+  figure, and drew it as wide as the drawing. Every icon and line the kit puts
+  among a page's content now has one class whose size, margin and display are
+  held with `!important`, since no selector of the kit's can outweigh every
+  page's. Only a page's own `!important` rule of more weight still can.
+- The icons of the panel and of the light and dark control are not among the
+  content and are as they were. The map of places is a drawing, not an icon,
+  and a page may still style it. The copy menu and the side pane hold no icons.
+- The probe adds a figure and both forms of rule to each page it reads, and
+  compares every such icon and line with the same page without them.
+
 ## How it was checked
 
 - The test module, ruff and mypy, clean; the probe on the three estate
