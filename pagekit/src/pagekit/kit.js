@@ -2895,6 +2895,13 @@ function emSteps(E, f) {
   });
   return out;
 }
+/* What is sent to a step's box, or that the model records none. The step a
+ * path starts at has no arrow to it, so nothing is said there. */
+function emSent(X, s) {
+  if (!s.prev && !s.loose) return null;
+  var data = s.hop.data;
+  return emMk("span", "pk-em-sent" + (data ? "" : " pk-em-none"), null, data ? [emMk("b", null, { text: emWord(X, "sent") + ":" }), " ", String(data)] : [emWord(X, "sentUnknown")]);
+}
 /* The control that opens and closes the steps inside a step. */
 function emDrill(X, f, s, where) {
   return emBtn("pk-em-drill", { "data-drill": emHopKey(f, s.i), "data-k": where + ":" + s.key, "aria-expanded": emTF(s.open),
@@ -3066,7 +3073,8 @@ function emBars() { return [emMk("i"), emMk("i"), emMk("i")]; }
 function emMeter(E, ev, ids, node, seen) {
   var slot = E.meters.length, lead = null, hint = emEvWord(E, ev);
   E.meters.push({ ev: ev, ids: ids || [], node: node, seen: seen || "" });
-  (ids || []).forEach(function (id) { if (!lead && E.prov[id]) lead = E.prov[id]; });
+  /* The hint names a source of the strength shown, where one is cited. */
+  (ids || []).forEach(function (id) { var p = E.prov[id]; if (p && (!lead || (emEv(p.ev) === emEv(ev) && emEv(lead.ev) !== emEv(ev)))) lead = p; });
   if (lead) hint += " · " + (lead.when ? emDay(E, lead.when) + " · " : "") + (lead.title || "");
   return emBtn("pk-em-conf pk-em-l" + emLevel(ev),
     { "data-pop": "m" + slot, "aria-expanded": "false", title: hint, "aria-label": emWord(E, "howWeKnow") + ": " + emEvWord(E, ev) }, emBars());
@@ -3094,15 +3102,17 @@ function emPopOpen(E, btn) {
     emMk("p", "pk-em-poph", null, [emMk("span", "pk-em-conf pk-em-l" + emLevel(m.ev), { "aria-hidden": "true" }, emBars()), emInitial(emEvWord(E, m.ev))]),
     emMk("p", "pk-em-m", { text: emOf(E.T.evidenceMeaning, m.ev || "unknown") || "" }),
     m.seen ? emMk("p", "pk-em-seen", { text: m.seen }) : null];
-  m.ids.forEach(function (id) {
-    var p = E.prov[id];
-    if (!p) return;
+  /* The heading is the strongest; each source says its own kind wherever the heading does not say it already. */
+  var cited = m.ids.map(function (id) { return E.prov[id] && { id: id, p: E.prov[id] }; }).filter(Boolean);
+  cited.forEach(function (c) {
+    var id = c.id, p = c.p, kind = cited.length > 1 || emEv(p.ev) !== emEv(m.ev)
+      ? emMk("span", "pk-em-kind", null, [emMk("i", "pk-em-conf pk-em-l" + emLevel(p.ev), { "aria-hidden": "true" }, emBars()), emInitial(emEvWord(E, emEv(p.ev)))]) : null;
     var when = p.when ? emWord(E, "collected") + " " + emDay(E, p.when) + (p.by ? " · " + p.by : "") : p.by || "";
     var where = p.link ? emMk("span", null, null, [emOutLink(p.link, E.T.openSource)])
       : p.where ? emMk("span", null, { text: p.where })
       : p.ev !== "inferred" ? emMk("span", null, { text: emWord(E, "notPublished") }) : null;
     var past = (p.history || []).length ? emMk("ul", null, null, p.history.map(function (c) { return emMk("li", null, { text: emDay(E, c.when) + ": " + c.what }); })) : null;
-    kids.push(emMk("div", "pk-em-ps", null, [emMk("b", null, { text: p.title || id }), when ? emMk("span", null, { text: when }) : null, where, past]));
+    kids.push(emMk("div", "pk-em-ps", null, [emMk("b", null, { text: p.title || id }), kind, when ? emMk("span", null, { text: when }) : null, where, past]));
   });
   var log = m.node ? emLogFor(E, m.node) : [];
   if (log.length) kids.push(emMk("div", "pk-em-ps", null, [emMk("b", null, { text: emWord(E, "changeHistory") }),
@@ -3264,11 +3274,11 @@ function emBoxPane(E, id, quiet) {
 }
 /* One step of a flow's panel: a step whose box is not there says so. */
 function emHopItem(E, s) {
-  var hop = s.hop, n = E.byId[hop.node], away = n && !emLives(n, E.v.at), say = [s.loose && emWord(E, "noOrder"), away && emWord(E, "notNow")].filter(Boolean);
+  var sent = emSent(E, s), hop = s.hop, n = E.byId[hop.node], away = n && !emLives(n, E.v.at), say = [s.loose && emWord(E, "noOrder"), away && emWord(E, "notNow")].filter(Boolean);
   return emMk("li", "pk-em-" + emEv(hop.ev) + (away ? " pk-em-away" : ""), { "data-hop": s.key }, [emMk("span", "pk-em-num", { text: s.num }),
     emBtn("pk-em-nl", { "data-step": hop.node || "", "data-k": "s:" + s.key, text: hop.label || hop.node || "" }),
     emMeter(E, hop.ev, hop.prov, hop.node, hop.seen), say.length ? emMk("div", "pk-em-d pk-em-say", { text: emInitial(say.join("; ")) }) : null,
-    hop.detail ? emMk("div", "pk-em-d", { text: hop.detail }) : null]);
+    sent ? emMk("div", "pk-em-d", null, [sent]) : null, hop.detail ? emMk("div", "pk-em-d", { text: hop.detail }) : null]);
 }
 function emFlowPane(E, quiet) {
   var f = E.flows[E.v.flow];
@@ -3717,8 +3727,9 @@ function esMsg(S, f, s, where) {
 function esAway(S, f, s) {
   return !esLives(f, S.v.at) || !esLives(esBox(S, s.hop.node), S.v.at) || !!(s.prev && !esLives(esBox(S, s.prev.hop.node), S.v.at));
 }
-function esDetail(S, hop) {
-  return [hop.detail ? emMk("span", null, { text: hop.detail }) : null,
+function esDetail(S, s) {
+  var hop = s.hop;
+  return [emSent(S, s), hop.detail ? emMk("span", null, { text: hop.detail }) : null,
     hop.seen ? emMk("span", "pk-es-seen", { text: (S.T.seen || "") + ": " + hop.seen }) : null];
 }
 function esCanvas(S, f, steps) {
@@ -3757,7 +3768,7 @@ function esCanvas(S, f, steps) {
     S.body.appendChild(msg);
     var ay = y + msg.offsetHeight + 6;
     arrows.push({ x1: x1, x2: x2, y: ay, start: !s.prev, loose: s.loose, inner: s.inner, side: side, ev: ev, off: off });
-    var det = esDetail(S, hop);
+    var det = esDetail(S, s);
     if (s.loose) det.unshift(emMk("span", "pk-es-loose", { text: emInitial(S.T.noOrder) }));
     y = ay + 12;
     if (det.some(Boolean)) {
@@ -3792,11 +3803,11 @@ function esCanvas(S, f, steps) {
 function esList(S, f, steps) {
   var T = S.T, list = emMk("ol", "pk-em-path"), inner = null;
   steps.forEach(function (s) {
-    var hop = s.hop, here = esBox(S, hop.node), gone = !esLives(here, S.v.at), say = [s.loose && T.noOrder, gone && T.notNow];
+    var hop = s.hop, det = esDetail(S, s), here = esBox(S, hop.node), gone = !esLives(here, S.v.at), say = [s.loose && T.noOrder, gone && T.notNow];
     var route = s.prev && s.prev.hop.node !== hop.node ? esBox(S, s.prev.hop.node).label + emWay(f) + here.label : here.label;
     var item = emMk("li", "pk-em-" + emEv(hop.ev) + (esAway(S, f, s) ? " pk-es-off" : ""), { "data-step": s.key }, esMsg(S, f, s, "l").concat([
       emMk("div", "pk-em-d pk-es-route", { text: [route].concat(say).filter(Boolean).join(" · ") }),
-      hop.detail || hop.seen ? emMk("div", "pk-em-d", null, esDetail(S, hop)) : null,
+      det.some(Boolean) ? emMk("div", "pk-em-d", null, det) : null,
       emMk("div", "pk-em-d pk-es-ev", { text: emWord(S, "howWeKnow") + ": " + emEvWord(S, hop.ev) })]));
     if (s.inner) { inner.appendChild(item); return; }
     list.appendChild(item);

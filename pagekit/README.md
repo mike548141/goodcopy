@@ -299,7 +299,9 @@ to add a feature, are in `docs/optional-features.md`.
   its path lose their background, not the strength of their words. Selecting a box opens its detail beside the diagram:
   where it sits, the states it is in, its role and fate, its facts, its
   software with its support dates and what they mean, how we know (a three-bar
-  meter opening where the fact came from), who runs it, its changes and the
+  meter opening where the fact came from: the strength shown is the one the
+  model states, or else that of the strongest source, and where there are
+  several each source is listed with its own), who runs it, its changes and the
   same thing drawn elsewhere (`alt`). The address keeps the point in time,
   flow and open box (`#s=…&f=…&n=…`) for the first estate map on a page.
   `estatemap_page(model)` makes a page of one map, opening it to fill the
@@ -335,14 +337,18 @@ to add a feature, are in `docs/optional-features.md`.
   column for each box on the path, in the order the path first reaches it,
   with the place it sits in; an arrow for each step, numbered and labelled
   as the map labels it, drawn by how we know it (as the map's legend), with
-  its detail, how it was seen and the evidence meter; then the same steps as
-  a list. The reader picks a point in time and a flow (listed as the map
+  what is sent under it, its detail, how it was seen and the evidence meter;
+  then the same steps as a list. A step whose model records nothing of what is
+  sent says so. The reader picks a point in time and a flow (listed as the map
   lists them); a flow that does not exist then, or a box on its path that
   does not, is drawn as such, and a step with steps inside opens into them.
   The column heads stay in view as the steps scroll. It needs nothing more
-  in the model, and carries only the boxes, sources and changes the steps
-  name. An arrow runs from the box of the step before, so a step's label says
-  what happens on reaching its box. A flow that goes both ways has an
+  in the model. Its file carries every flow and integration whole, at every
+  point in time, those not drawn and the page's words included, whatever is on
+  screen; of the boxes, sources and changes it carries only those the steps
+  name, and of a box its name, kind, icon, place and points in time. An arrow runs
+  from the box of the step before, so a step's label says what happens on
+  reaching its box. A flow that goes both ways has an
   arrowhead at each end; one whose direction is not recorded has none; what
   it passes through in no recorded order is a ring on its column, unnumbered.
   The address keeps the point in time and flow (`#s=…&f=…`) and the
@@ -493,19 +499,33 @@ page shows it, for a table beside the map. `text.whoOverlay` words the
 overlay's button apart from the detail's line (`text.whoRuns`).
 
 **Flows.** A flow has `id`, `kind`, `label`, `summary`, `in`, `planned` and
-`hops`; a hop has `node` (a box id), `label`, `detail`, `seen` (how the step
-was observed), `ev`, `prov` and `sub` (hops inside it). An integration has
-`id`, `label`, `data`, `how`, `when`, `note`, `ev`, `source` (`title`, `date`,
-`link`), `in_states`, `planned`, `from` and `to` (each `node`, `name`, `ev`;
-`detail` on `to`) and `via`, a list of box ids or of `{"node", "name", "ev"}`.
+`hops`; a hop has `node` (a box id), `label`, `data` (what is sent to it),
+`detail`, `seen` (how the step was observed), `ev`, `prov` and `sub` (hops
+inside it). An integration has `id`, `label`, `data`, `how`, `when`, `note`,
+`ev`, `source` (`title`, `date`, `link`), `in_states`, `planned`, `from` and
+`to` (each `node`, `name`, `ev`, `prov`; `data` and `detail` on `to`) and
+`via`, a list of box ids or of `{"node", "name", "data", "ev", "prov"}`.
 It is drawn as a flow from its `from` end through each `via` to its `to` end;
 a via that is one of its ends is dropped.
+
+The hops are a chain: an arrow runs from each hop's box to the next one's, as
+from sender to receiver. Where one box calls another, gets its answer and then
+calls a third, write the return as a hop of its own, or the call as a hop
+inside; without it the second box is drawn as calling the third.
+
+`data` says what moves along the arrow that reaches a hop. An integration's
+`data` is said at every hop after its first, unless a `via` or `to` has its
+own. A hop with none says "What is sent is not recorded" (`text.sentUnknown`),
+hops inside a hop too: nothing is taken from the hop around it. The hop a path
+starts at has no arrow to it and says nothing. `ev` and `prov` are of the whole
+step, so cite the source of its `data` there as well.
 
 | On a flow or an integration | Values |
 |---|---|
 | `direction` | `one` (without it), `both`, or `unknown` |
 | `order` | `given` (without it), or `unknown`: what lies between the ends is passed through at no known step |
 | `ev` | `measured`, `records`, `inferred` or `unknown`. A step with none takes its integration's, else the best of the `prov` it cites, else `unknown` |
+| `prov` | Ids in `provenance`. On an end or a `via`, sources of its own, listed before the integration's `source` |
 
 An integration with an end that names no box cannot be drawn. Both pages list
 it under "Integrations not drawn" with the names of its ends, and so does the
@@ -525,8 +545,9 @@ entry. `estate_report` gives both as lists (`errors`, `warnings`, `software`):
 | `ground` in a band, or in a place with no box in a layer | A path through a box that is not there at that point |
 | Two states, layers, flows or integrations of one id | A support date that is not a date |
 | A hop, via, `who_runs` or `supported_by` entry naming no box; `prov` with no entry | An `alt`, `zone`, `envTag`, grouping, change, geography or host naming what is not there |
-| A threshold that is not a date; a number that is not one | A word for `ev`, `by`, `kind`, `direction` or `order` that is not in these tables |
+| A threshold that is not a date; a number that is not one; `data` on a step given as a list or a table | A word for `ev`, `by`, `kind`, `direction` or `order` that is not in these tables |
 | Support naming no answer; an answer with no supporter; a supporter with no name | A tier named twice in one answer; an answer no box gives |
+| | The steps with no `data` recorded, in one line; `data` on the hop a path starts at, which is not shown |
 
 `prepare_estate(model, src_prov=…)` gives the model as the page draws it.
 

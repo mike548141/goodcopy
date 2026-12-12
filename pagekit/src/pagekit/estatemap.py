@@ -70,6 +70,7 @@ DEFAULT_TEXT: dict[str, Any] = {
     "integFolded": "{n} join things inside one box shown: open it to see them.",
     "integAway": "{n} have an end that is not there now.",
     "integrations": "Integrations", "integrationKind": "Integration",
+    "sent": "Sent", "sentUnknown": "What is sent is not recorded.",
     "integData": "Data", "integHow": "How", "integWhen": "When", "integThrough": "Through",
     "goesBoth": "It goes both ways.", "goesUnknown": "Which way it goes is not recorded.",
     "orderUnknown": "The order it passes through things in is not recorded.", "noOrder": "order not recorded",
@@ -111,7 +112,7 @@ DEFAULT_TEXT: dict[str, Any] = {
     "months": "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec",
     "seqOpen": "Show it as a sequence", "seqTitle": "Flows and integrations, step by step",
     "seqSteps": "The steps, in order", "seqList": "The steps as a list", "seqPick": "Choose a flow or integration",
-    "seqHint": "Each column is a box the flow passes through, and each arrow is a step, drawn by how we know it.",
+    "seqHint": "Each column is a box the flow passes through, and each arrow is a step, drawn by how we know it, with what is sent written under it.",
     "seqHintMap": "Select a column or a step to see it on the estate map.",
     "toMap": "Back to the estate map", "toMapFlow": "Show it on the estate map",
     "toMapBox": "Show this on the estate map", "onMap": "on the map",
@@ -292,9 +293,11 @@ def prepare_estate(model: Mapping[str, Any], *, src_prov: SrcProv | None = None)
     5. Each integration becomes a flow ``int:<id>`` of kind Integration, its
        hops from → via… → to: a via hop is labelled with its box's own label
        after ``text["integThrough"]`` (no prefix when that is empty), a via
-       naming either end is dropped, the last hop carries the data, how and
-       when as its detail, and each distinct source is a provenance entry its
-       hops cite. ``direction`` (one way unless it says ``"both"`` or
+       naming either end is dropped, every hop after the first carries the
+       integration's ``data`` as what is sent to it unless its via or end has a
+       ``data`` of its own, the last hop carries the how and when as its
+       detail, and each distinct source is a provenance entry its hops cite,
+       after any ``prov`` of their own. ``direction`` (one way unless it says ``"both"`` or
        ``"unknown"``) is kept on the flow, and a direction other than one way
        or an order not known is said in the flow's summary. An end or a via
        may carry its own ``ev``; without one it takes the integration's. With ``order: "unknown"`` each via hop is
@@ -550,15 +553,16 @@ def _prepare(model: Mapping[str, Any], src_prov: SrcProv | None) -> tuple[dict[s
         ev = integ.get("ev") or "unknown"
         pids = cite(integ.get("source") or {}, ev)
 
-        def hop(node: Any, label: Any, own: Any = None, detail: Any = None, ev: str = ev, pids: list[str] = pids) -> dict[str, Any]:
-            h: dict[str, Any] = {"node": node, "label": label or (index.get(node) or {}).get("label") or node, "ev": own or ev}
-            if pids:
-                h["prov"] = list(pids)
-            if detail:
-                h["detail"] = detail
+        def hop(at: Mapping[str, Any], label: Any, data: Any = None, detail: Any = None, ev: str = ev, pids: list[str] = pids) -> dict[str, Any]:
+            node = at.get("node")
+            h: dict[str, Any] = {"node": node, "label": label or (index.get(node) or {}).get("label") or node, "ev": at.get("ev") or ev}
+            cited = list(dict.fromkeys([*(at.get("prov") or []), *pids]))
+            for k, v in (("prov", cited), ("data", at.get("data") or data), ("detail", detail)):
+                if v:
+                    h[k] = v
             return h
         through = str(text.get("integThrough") or "")
-        hops = [hop(frm.get("node"), frm.get("name"), frm.get("ev"))]
+        hops = [hop(frm, frm.get("name"))]
         vias = [v if isinstance(v, Mapping) else {"node": v} for v in integ.get("via") or []]
         met = {frm.get("node"), to.get("node")}
         for v in vias:
@@ -566,11 +570,11 @@ def _prepare(model: Mapping[str, Any], src_prov: SrcProv | None) -> tuple[dict[s
                 continue
             met.add(v.get("node"))
             name = v.get("name") or (index.get(v.get("node")) or {}).get("label") or v.get("node")
-            hops.append(hop(v.get("node"), f"{through}: {name}" if through else name, v.get("ev")))
+            hops.append(hop(v, f"{through}: {name}" if through else name, integ.get("data")))
             if integ.get("order") == "unknown":
                 hops[-1]["loose"] = True
-        last = to.get("detail") or "; ".join(str(integ[f]) for f in ("data", "how", "when") if integ.get(f))
-        hops.append(hop(to.get("node"), to.get("name"), to.get("ev"), last))
+        last = to.get("detail") or "; ".join(str(integ[f]) for f in ("how", "when") if integ.get(f))
+        hops.append(hop(to, to.get("name"), integ.get("data"), last))
         flow: dict[str, Any] = {"id": f"int:{integ['id']}", "kind": text["integrationKind"], "label": integ.get("label") or integ["id"],
                                 "summary": _told(integ, text), "from": frm.get("node"), "to": to.get("node"), "ev": ev,
                                 "integ": True, "hops": hops}
@@ -642,7 +646,7 @@ def estate_report(model: Mapping[str, Any], *, src_prov: SrcProv | None = None) 
       provenance with no entry, a ``who_runs`` or ``supported_by`` id naming
       no box, support that names no answer, an answer with no supporter or a
       supporter with no name, a threshold that is not a date, a value that is
-      not a number.
+      not a number, what is sent given as a list or a table.
     * ``warnings``, for what would draw with less than was written: a key the
       map does not read, two boxes of one id (the second is renamed), a box
       or flow at no point in time, a flow through a box that is not there at
@@ -650,7 +654,9 @@ def estate_report(model: Mapping[str, Any], *, src_prov: SrcProv | None = None) 
       geography, a host, a zone, an environment or a grouping naming what is
       not there, a tier named twice in one answer, an answer no box gives, a
       word for evidence, for who runs a thing, for a kind of supporter, for
-      direction or for order that is not one of those the map knows.
+      direction or for order that is not one of those the map knows, what is
+      sent given for the step a path starts at. And the steps whose ``data``
+      is not recorded, which the page says at each.
     * ``software``: the ids boxes cite with no entry, whose marks show as not
       known.
 
@@ -811,6 +817,13 @@ def _undrawn(pm: Mapping[str, Any]) -> str:
             f'<ul class="pk-em-lundrawn">{"".join(rows)}</ul>')
 
 
+def _sent(h: Mapping[str, Any], sent: bool, t: Mapping[str, Any]) -> str:
+    """What is sent to a step's box, or that the model records none; nothing
+    for the step a path starts at (`estatecheck.steps`)."""
+    words = f"{_e(t['sent'])}: {_e(h['data'])}" if h.get("data") else _e(t["sentUnknown"])
+    return f'<span class="pk-em-lmeta">{words}</span>' if sent else ""
+
+
 def _planned(f: Mapping[str, Any], t: Mapping[str, Any]) -> str:
     return f' <span class="pk-em-ltag">{_e(t["tagPlanned"])}</span>' if f.get("planned") else ""
 
@@ -928,11 +941,14 @@ def _outline(pm: dict, seq_href: str | None = None) -> str:
     if pm["flows"]:
         items = []
         for f in pm["flows"]:
+            sent = {num: _sent(h, got, t) for num, h, _, got in estatecheck.steps(f)}
             steps = "".join(f'<li>{_e(h.get("label") or h.get("node"))}'
                             + (f' <span class="pk-em-lsub">{_e(h["detail"])}</span>' if h.get("detail") else "")
                             + (f' <span class="pk-em-lsub">({_e(t["seen"])}: {_e(h["seen"])})</span>' if h.get("seen") else "")
-                            + (("<ol>" + "".join(f'<li>{_e(s.get("label") or s.get("node"))}</li>' for s in h["sub"]) + "</ol>")
-                               if h.get("sub") else "") + "</li>" for h in f.get("hops") or [])
+                            + sent[str(i)]
+                            + (("<ol>" + "".join(f'<li>{_e(s.get("label") or s.get("node"))}{sent[f"{i}.{j}"]}</li>'
+                                                 for j, s in enumerate(h["sub"], 1)) + "</ol>")
+                               if h.get("sub") else "") + "</li>" for i, h in enumerate(f.get("hops") or [], 1))
             seq = (f' <a class="pk-em-lseq" href="{_e(_hashed(seq_href, s=_first_state(pm["states"], f), f=f["id"]))}">'
                    f'{_e(t["seqOpen"])}</a>') if seq_href else ""
             items.append(f'<li><strong>{_e(f.get("kind") or "")}: {_e(f.get("label") or f["id"])}</strong>{_planned(f, t)}'
@@ -1063,9 +1079,10 @@ def _hop_nodes(f: Mapping[str, Any]) -> Iterable[str]:
 
 
 def _sequence_model(pm: dict) -> dict[str, Any]:
-    """What the sequence page draws: the flows, and only the boxes, sources
-    and changes their steps name, each box with the place it sits in and the
-    points in time it exists at (its own within its parent's)."""
+    """What the sequence page draws: every flow and integration, at every point
+    in time, and only the boxes, sources and changes their steps name, each box
+    with its name, the place it sits in and the points in time it exists at
+    (its own within its parent's)."""
     where: dict[str, tuple[dict, dict]] = {}
     for place in pm["places"]:
         for b in _boxes(place):
@@ -1077,7 +1094,7 @@ def _sequence_model(pm: dict) -> dict[str, Any]:
             continue
         b, place = where[bid]
         one: dict[str, Any] = {"label": b.get("label") or bid}
-        for k in ("sub", "icon", "kindLabel", "in"):
+        for k in ("icon", "kindLabel", "in"):
             if b.get(k):
                 one[k] = b[k]
         if b is not place:
@@ -1085,7 +1102,8 @@ def _sequence_model(pm: dict) -> dict[str, Any]:
         boxes[bid] = one
     prov_ids = {p for f in pm["flows"] for h in f.get("hops") or [] for x in [h, *(h.get("sub") or [])]
                 for p in x.get("prov") or []}
-    out: dict[str, Any] = {k: pm[k] for k in ("title", "lede", "asof", "states", "text", "flows") if k in pm}
+    out: dict[str, Any] = {k: pm[k] for k in ("title", "asof", "text", "flows") if k in pm}
+    out["states"] = [{k: s[k] for k in ("id", "label", "short", "when") if k in s} for s in pm["states"]]
     if pm.get("skipped"):
         out["skipped"] = pm["skipped"]
     out.update(boxes=boxes, provenance={k: v for k, v in pm["provenance"].items() if k in prov_ids},
@@ -1104,7 +1122,7 @@ def _sequence_outline(pm: dict, sm: dict, map_href: str | None) -> str:
     def name(node: str | None) -> str:
         return str((boxes.get(node) or {}).get("label") or node or "")
 
-    def step(f: dict, h: dict, prev: str | None) -> str:
+    def step(f: Mapping[str, Any], h: Mapping[str, Any], prev: str | None, sent: bool) -> str:
         node = str(h.get("node"))
         words = _e(h.get("label") or name(node))
         if map_href:
@@ -1113,7 +1131,7 @@ def _sequence_outline(pm: dict, sm: dict, map_href: str | None) -> str:
         route = f"{_e(name(prev))} {_ARROW.get(str(f.get('direction')), '→')} {_e(name(node))}" if prev and prev != node else _e(name(node))
         if h.get("loose"):
             route += f"; {_e(t['noOrder'])}"
-        bits = [f' <span class="pk-em-lsub">({route})</span>']
+        bits = [f' <span class="pk-em-lsub">({route})</span>', _sent(h, sent, t)]
         if h.get("detail"):
             bits.append(f'<span class="pk-em-lmeta">{_e(h["detail"])}</span>')
         if h.get("seen"):
@@ -1124,26 +1142,17 @@ def _sequence_outline(pm: dict, sm: dict, map_href: str | None) -> str:
         return f"<li>{words}{''.join(bits)}"
 
     def flow(f: dict) -> str:
-        rows: list[str] = []
-        prev: str | None = None
-        for h in f.get("hops") or []:
-            inner = ""
-            before = None if h.get("loose") else prev
-            if h.get("sub"):
-                at, subs = before, []
-                for x in h["sub"]:
-                    subs.append(step(f, x, at) + "</li>")
-                    at = str(x.get("node"))
-                inner = f'<ol>{"".join(subs)}</ol>'
-            rows.append(step(f, h, before) + inner + "</li>")
-            if not h.get("loose"):
-                prev = str(h.get("node"))
+        rows: dict[str, list[str]] = {}   # each step, then those inside it
+        for num, h, prev, sent in estatecheck.steps(f):
+            rows.setdefault(num.split(".")[0], []).append(step(f, h, prev, sent))
+        told = "".join(first + (f'<ol>{"".join(f"{x}</li>" for x in inner)}</ol>' if inner else "") + "</li>"
+                       for first, *inner in rows.values())
         when = (f'<span class="pk-em-lmeta">{_e(t["inStates"])}: {_e(", ".join(states.get(x, x) for x in f["in"]))}</span>'
                 if f.get("in") else "")
         head = _e(f.get("label") or f["id"]) if f.get("integ") else f"{_e(f.get('kind') or '')}: {_e(f.get('label') or f['id'])}"
         return (f'<li data-em-flow="{_e(f["id"])}"><strong>{head}</strong>{_planned(f, t)}'
                 + (f' <span class="pk-em-lsub">{_e(f["summary"])}</span>' if f.get("summary") else "")
-                + when + f'<ol>{"".join(rows)}</ol></li>')
+                + when + f"<ol>{told}</ol></li>")
     plain = [f for f in pm["flows"] if not f.get("integ")]
     integ = [f for f in pm["flows"] if f.get("integ")]
     parts = []
@@ -1164,8 +1173,11 @@ def estatemap_sequence(model: Mapping[str, Any], *, src_prov: SrcProv | None = N
     a flow or integration (listed as the map lists them); the flow is drawn
     with a column for each box on its path, in the order the path first
     reaches it, and an arrow for each step, numbered and labelled as the map
-    labels it, drawn by how we know it, with its detail, how it was seen and
-    the evidence meter. A step with steps inside opens to show them under it.
+    labels it, drawn by how we know it, with what is sent (a hop's ``data``, an
+    integration's own by default, or that it is not recorded), its detail, how
+    it was seen and the evidence meter. An arrow runs from each step's box to
+    the next step's, so a path that goes aside and comes back needs a step
+    back. A step with steps inside opens to show them under it.
     A flow that goes both ways has an arrowhead at each end, and one whose
     direction is not recorded has none; what it passes through in no recorded
     order is a ring on its column, with no arrow. A flow, or

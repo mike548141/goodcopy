@@ -50,11 +50,11 @@ KEYS: dict[str, set[str]] = {
     "supporter": {"tier", "name", "kind", "ev", "prov", "source"},
     "change": {"when", "what", "ids"},
     "flow": {"id", "kind", "label", "summary", "in", "hops", "planned", "direction", "order"},
-    "hop": {"node", "label", "ev", "prov", "detail", "seen", "sub"},
+    "hop": {"node", "label", "data", "ev", "prov", "detail", "seen", "sub"},
     "integration": {"id", "label", "from", "to", "via", "data", "how", "when", "note", "ev", "source", "in_states", "planned",
                     "direction", "order"},
-    "integration end": {"node", "name", "detail", "ev"},
-    "integration via": {"node", "name", "ev"},
+    "integration end": {"node", "name", "data", "detail", "ev", "prov"},
+    "integration via": {"node", "name", "data", "ev", "prov"},
     "integration source": {"title", "date", "link"},
     "supporter's source": {"title", "date", "link"},
 }
@@ -70,6 +70,24 @@ def day(value: Any) -> dt.date | None:
         return dt.date(int(parts[0]), int(parts[1]) if len(parts) > 1 else 1, int(parts[2]) if len(parts) > 2 else 1)
     except ValueError:
         return None
+
+
+def steps(flow: Mapping[str, Any]) -> Iterable[tuple[str, Mapping[str, Any], str | None, bool]]:
+    """A flow's steps as every telling reads them, those inside a step after
+    it: its place in the model (``2``, ``2.1``), the hop, the box it comes from
+    (None where the path starts, and at a step in no known order), and whether
+    anything is sent to it, which is so of every step but the one the path
+    starts at. The script holds the same rule (emSteps and emSent in kit.js)."""
+    prev: str | None = None
+    for i, h in enumerate(flow.get("hops") or [], 1):
+        loose = bool(h.get("loose"))
+        at = None if loose else prev
+        yield str(i), h, at, loose or at is not None
+        for j, s in enumerate(h.get("sub") or [], 1):
+            yield f"{i}.{j}", s, at, at is not None
+            at = str(s.get("node"))
+        if not loose:
+            prev = str(h.get("node"))
 
 
 def _few(items: Iterable[Any]) -> str:
@@ -119,6 +137,10 @@ class _Reader:
     def word(self, what: str, value: Any, allowed: tuple[str, ...], name: str) -> None:
         if value and value not in allowed:
             self.warnings.append(f"{what}: {name} {value!r} is not one of {', '.join(allowed)}")
+
+    def words(self, what: str, thing: Any) -> None:
+        if isinstance(thing, Mapping) and isinstance(thing.get("data"), (Mapping, list, tuple)):
+            self.errors.append(f"{what}: what is sent must be words: {thing['data']!r}")
 
     # ── who supports a thing ──
     def support(self, what: str, value: Any, named: bool = False) -> None:
@@ -280,6 +302,7 @@ class _Reader:
             self.word(what, f.get("order"), ORDERS, "order")
             for h in (x for hop in f.get("hops") or [] for x in [hop, *(hop.get("sub") or [])]):
                 self.keys("hop", h)
+                self.words(f"{what}, hop to {h.get('node')}", h)
                 self.word(f"{what}, hop to {h.get('node')}", h.get("ev"), EVIDENCE, "evidence")
         for i in m.get("integrations") or []:
             what = f"integration {i.get('id')}"
@@ -291,6 +314,7 @@ class _Reader:
             self.keys("integration end", i.get("to"))
             for part in (i, i.get("from"), i.get("to"), *(v for v in i.get("via") or [] if isinstance(v, Mapping))):
                 self.word(what, (part or {}).get("ev"), EVIDENCE, "evidence")
+                self.words(what, part)
             for v in i.get("via") or []:
                 self.keys("integration via", v)
 
@@ -335,16 +359,15 @@ def drawn(pm: Mapping[str, Any], boxes: Mapping[str, Mapping[str, Any]]) -> tupl
     warnings: list[str] = []
     prov = pm["provenance"]
     order = [str(s["id"]) for s in pm["states"]]
-
-    def hops(f: Mapping[str, Any]) -> Iterable[tuple[str, Mapping[str, Any]]]:
-        for i, h in enumerate(f.get("hops") or [], 1):
-            yield str(i), h
-            for j, s in enumerate(h.get("sub") or [], 1):
-                yield f"{i}.{j}", s
+    unsaid: list[str] = []
     for f in pm["flows"]:
         what = f"integration {f['id'][4:]}" if f.get("integ") else f"flow {f.get('id')}"
         away: dict[str, list[str]] = {}
-        for num, h in hops(f):
+        for num, h, _, sent in steps(f):
+            if sent and not h.get("data"):
+                unsaid.append(f"{what} step {num}")
+            elif h.get("data") and not sent:
+                warnings.append(f"{what}: step {num} starts the path, so what is sent to it is never shown: {h['data']}")
             if h.get("node") not in boxes:
                 errors.append(f"{what}: hop {num} names no box: {h.get('node')}")
             else:
@@ -356,8 +379,10 @@ def drawn(pm: Mapping[str, Any], boxes: Mapping[str, Mapping[str, Any]]) -> tupl
                     errors.append(f"{what}: hop {num} cites provenance with no entry: {p}")
         if f.get("in") == []:
             warnings.append(f"{what}: exists at no point in time, so it is never shown")
-        for sid, steps in away.items():
-            warnings.append(f"{what}: at {sid} its path passes through what is not there then: step {_few(steps)}")
+        for sid, gone in away.items():
+            warnings.append(f"{what}: at {sid} its path passes through what is not there then: step {_few(gone)}")
+    if unsaid:
+        warnings.append(f"what is sent is not recorded at {len(unsaid)} step{'s' if len(unsaid) > 1 else ''}, and the page says so: {_few(unsaid)}")
     for b in boxes.values():
         for p in b.get("prov") or []:
             if p not in prov:

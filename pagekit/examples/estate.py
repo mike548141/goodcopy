@@ -55,6 +55,11 @@ MANY += [{"id": f"o-{pid}-{k}", "label": f"{end.replace('-', ' ').capitalize()} 
           "ev": "records", "source": {"title": "Interface register", "date": "2029-12-01"}}
          for pid in SERVICES for k, end in enumerate(_ENDS[:3])]
 
+#: A long account of what one step moves, as a careful register writes it.
+LONG = ("The sailing, its date and its fare class; each passenger's name, age band and any help they need to board; the vehicle's length, "
+        "height and registration; the payment reference from the card service (never the card's number); and the address the ticket "
+        "goes to, with the code booking/confirm/v3?sailing={sailing}&passengers={passengers}&vehicle={vehicle}&reference={reference}")
+
 BRAND = {
     "name": "Example Ferries",
     "palette": {"primary": "#1f5f8b", "secondary": "#16324f", "accent": "#3f7d4e",
@@ -129,7 +134,7 @@ MODEL: dict = {
              "room": [box("wharf-ups", "Uninterruptible power", "Two units, 40 minutes", "mon", sw=["ups-fw"]),
                       box("wharf-cooling", "Cooling", "Two units, one spare", "mon", minor=True)],
              "net": [box("core-sw", "Core switch", "Pair, stacked", "net", sw=["switch-os"], src=["Network scan, Feb 2030"]),
-                     box("fw-1", "Edge firewall", "Pair, active and standby", "fw", sw=["fw-os"], src=["Network scan, Feb 2030"],
+                     box("fw-1", "Edge firewall", "Pair, active and standby", "fw", sw=["fw-os"], src=["Network scan, Feb 2030"], prov=["p-design"],
                          facts=[["Rules", "Reviewed each quarter"], ["Interfaces", "6"]])],
              "compute": [box("host-a1", "Host A1", "32 cores, 512 GB", zone="rack-a", sw=["firmware-x"], children=[
                              box("phys/vm-db", "Database server", "Runs on this host", "db", view="physical", alt="vm-db")]),
@@ -296,12 +301,13 @@ MODEL: dict = {
          "summary": "From the ticketing service to the booking data, through the wharf room.",
          "hops": [
              {"node": "ticket-app", "label": "Customer books", "ev": "records", "prov": ["p-contract"]},
-             {"node": "fw-1", "label": "Through the edge firewall", "ev": "measured", "prov": ["p-scan"],
+             {"node": "fw-1", "label": "Through the edge firewall", "data": "The sailing, the passengers' names and a payment reference",
+              "ev": "measured", "prov": ["p-contract", "p-scan"],
               "seen": "The scan found the ticketing service's addresses in the firewall's allowed list",
               "detail": "Only the ticketing service's addresses are let in.",
-              "sub": [{"node": "core-sw", "label": "Core switch", "ev": "measured", "prov": ["p-scan"]},
+              "sub": [{"node": "core-sw", "label": "Core switch", "data": "The same request", "ev": "measured", "prov": ["p-scan"]},
                       {"node": "queue", "label": "Onto the queue", "ev": "records", "prov": ["p-design"]}]},
-             {"node": "booking-api", "label": "Booking API checks seats", "ev": "records", "prov": ["p-design"]},
+             {"node": "booking-api", "label": "Booking API checks seats", "data": LONG, "ev": "records", "prov": ["p-design"]},
              {"node": "vm-db", "label": "Recorded in the booking data", "ev": "inferred", "prov": ["p-guess"]},
          ]},
         {"id": "repair", "kind": "Flow", "label": "A repair is logged", "in": ["move", "after"],
@@ -314,7 +320,8 @@ MODEL: dict = {
     ],
     "integrations": [*MANY,
         {"id": "fares", "label": "Fares to ticketing", "from": {"node": "timetable", "name": "Timetable app"},
-         "to": {"node": "ticket-app", "name": "Ticketing"}, "via": ["fw-1"], "data": "Sailings and fares", "how": "Web API",
+         "to": {"node": "ticket-app", "name": "Ticketing", "data": "The fares ticketing sells, and the sailings they are for"},
+         "via": [{"node": "fw-1", "ev": "measured", "prov": ["p-scan"]}], "data": "Sailings and fares", "how": "Web API",
          "when": "Hourly", "ev": "records", "source": {"title": "Interface register", "date": "2029-12-01"}},
         {"id": "alerts", "label": "Booking alerts to monitoring", "from": {"node": "booking-api", "name": "Booking API"},
          "to": {"node": "monitoring", "name": "Monitoring"}, "data": "Errors and timings", "how": "Agent", "ev": "measured",

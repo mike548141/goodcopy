@@ -713,6 +713,8 @@ html.pk-em-fill, html.pk-em-fill body { overflow: hidden; }
 .pk-em-path .pk-em-path { margin: 6px 0 0 12px; }
 .pk-em-num { display: inline-block; min-width: 26px; font-weight: 800; color: var(--em-brand-text); }
 .pk-em-d { font-size: 12.5px; color: var(--em-muted); }
+.pk-em-sent { color: var(--em-ink); overflow-wrap: anywhere; }
+.pk-em-sent.pk-em-none { color: var(--em-muted); font-style: italic; }
 .pk-em-drill { display: block; margin-top: 4px; padding: 1px 7px; border: 1px solid var(--em-line); border-radius: 5px; background: var(--em-bg); font-size: 12px; cursor: pointer; }
 /* how sure we are: three bars, and where it comes from */
 .pk-em-conf { display: inline-flex; align-items: flex-end; gap: 2px; height: 18px; margin-left: 6px; padding: 2px 4px; border: 1px solid transparent; border-radius: 4px;
@@ -737,6 +739,8 @@ html.pk-em-fill, html.pk-em-fill body { overflow: hidden; }
 .pk-em-ps b, .pk-em-ps span { display: block; }
 .pk-em-ps span, .pk-em-ps ul { font-size: 12.5px; color: var(--em-muted); }
 .pk-em-ps ul { margin: 4px 0 0; padding-left: 16px; }
+.pk-em-ps .pk-em-kind { display: flex; align-items: center; gap: 4px; color: var(--em-ink); }
+.pk-em-kind .pk-em-conf { margin-left: -4px; cursor: default; }
 /* A narrow screen: the panel covers the grid rather than squeezing it. A
    phone: the diagram is too small to use, so the lists show, as on paper. */
 @media (max-width: 1000px) {

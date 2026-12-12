@@ -234,3 +234,18 @@
   page's rules for its drawings say. A rule on `figure svg` that set a width
   used to reach them too. A page that means to change the size of one sets
   `--pk-svg-w` on it (and `--pk-svg-h` where it is not square).
+- Estate maps and their sequences say what is sent at every step: a hop's
+  `data`, or an integration's own `data` at each step after its first unless
+  a `via` or its `to` end has one. A step with nothing recorded says "What is
+  sent is not recorded". `estate_report` counts those steps in one line and
+  names the first six, and `data` given as a list or a table is refused. An integration's last step no longer
+  repeats its `data` in its detail.
+- Estate maps: what opens from an evidence meter gives each source its own
+  strength where there are several, or where the one cited differs from the
+  strength shown, so a reader can tell which of them a tool read. The strength
+  shown is, as before, the one the model states, or else the strongest of the
+  sources cited. An integration's end or `via` can cite sources of its own
+  (`prov`); with no `ev` of its own it still takes the integration's.
+- The page of sequences no longer carries a box's `sub`, the map's `lede` or
+  the summaries of its points in time, which it never showed; the README says
+  what it does carry.

@@ -928,7 +928,8 @@ def test_prepare_turns_integrations_into_flows_with_one_source_entry_each():
     assert feed["integ"] is True and feed["kind"] == DEFAULT_TEXT["integrationKind"]
     assert [h["node"] for h in feed["hops"]] == ["shop", "shop-api", "west/agent"]
     assert feed["hops"][1]["label"] == "Through: Shop API", "a via hop is labelled with its box's own label"
-    assert feed["hops"][2]["detail"] == "stock levels", "the last hop carries what the integration moves"
+    assert [h.get("data") for h in feed["hops"]] == [None, "stock levels", "stock levels"], "every hop after the first carries what it moves"
+    assert not any("detail" in h for h in feed["hops"]), "and its detail does not say it again"
     assert "stock levels" in feed["summary"]
     back = next(f for f in pm["flows"] if f["id"] == "int:back")
     assert feed["hops"][0]["prov"] == back["hops"][0]["prov"] == ["int-source-1"], "one entry per distinct source"
@@ -980,7 +981,7 @@ def test_an_integration_drops_a_via_that_is_one_of_its_ends_and_can_label_vias_p
     feed = next(f for f in kit.prepare_estate(model)["flows"] if f["id"] == "int:feed")
     assert [h["node"] for h in feed["hops"]] == ["shop", "shop-api", "west/agent"]
     assert feed["hops"][1]["label"] == "Shop API"
-    assert feed["hops"][2]["detail"] == "stock levels; a nightly file; each night"
+    assert feed["hops"][2]["detail"] == "a nightly file; each night"
     model["integrations"][0]["to"]["detail"] = "Lands in the agent's inbox"
     feed = next(f for f in kit.prepare_estate(model)["flows"] if f["id"] == "int:feed")
     assert feed["hops"][2]["detail"] == "Lands in the agent's inbox", "an end's own detail wins"
@@ -1160,7 +1161,7 @@ def test_an_estate_map_lists_every_box_and_flow_for_scripting_off_and_print():
     assert lists.count("<strong>") >= len(boxes)
     assert lists.index("<strong>East room</strong>") < lists.index("<strong>West room</strong>")
     assert "Base OS 9" in lists and "30 Jun 2031" in lists
-    assert "An order" in lists and "<ol><li>Written</li></ol>" in lists
+    assert "An order" in lists and '<ol><li>Written<span class="pk-em-lmeta">What is sent is not recorded.</span></li></ol>' in lists
     assert "Stock feed" in lists
     assert "data-em-id" not in lists, "the script reads the model, never the lists"
 
@@ -1264,7 +1265,9 @@ def _seq_data(fig):
 
 def test_a_sequence_page_carries_the_flows_and_only_the_boxes_their_steps_name():
     model = _estate(changes=[{"when": "2030-02", "what": "Shop moved", "ids": ["shop"]},
-                             {"when": "2030-03", "what": "Door fixed", "ids": ["door"]}])
+                             {"when": "2030-03", "what": "Door fixed", "ids": ["door"]}], lede="What we run.")
+    model["states"][0].update(when="2030", summary="As it stands.")
+    model["places"][0]["layers"]["app"][0]["sub"] = "Till and stockroom"
     model["flows"][0]["hops"][0]["prov"] = ["p1"]
     model["provenance"]["p2"] = {"title": "Not cited by any step"}
     data = _seq_data(kit.estatemap_sequence(model, ident="s"))
@@ -1274,6 +1277,8 @@ def test_a_sequence_page_carries_the_flows_and_only_the_boxes_their_steps_name()
     assert set(data["provenance"]) == {"p1", "int-source-1"}
     assert [c["what"] for c in data["changes"]] == ["Shop moved"]
     assert "places" not in data and "software" not in data and "who_runs" not in data
+    assert "sub" not in data["boxes"]["shop"] and "lede" not in data, "nothing the page never shows of a box or the map"
+    assert data["states"][0] == {"id": "now", "label": "Now", "when": "2030"}
 
 
 def test_a_sequence_page_embeds_its_model_so_nothing_in_it_can_close_the_script():
@@ -1345,6 +1350,53 @@ def test_an_integration_s_ends_and_middle_steps_can_each_carry_their_own_evidenc
     assert hops[1]["label"] == "Through: The gate"
 
 
+def test_every_step_after_the_first_says_what_is_sent_to_it_or_that_it_is_not_recorded():
+    model = _estate()
+    model["flows"][0]["hops"] = [
+        {"node": "shop", "label": "Taken"},
+        {"node": "srv", "label": "Stored", "data": "the <order>",
+         "sub": [{"node": "shop-api", "label": "Checked"}, {"node": "vm", "label": "Written", "data": "one line each"}]},
+        {"node": "door", "label": "Sent out"}]
+    sent = ["", "Sent: the &lt;order&gt;", "What is sent is not recorded.", "Sent: one line each", "What is sent is not recorded."]
+    for lists in (_flow_lists(_seq_lists(model), "order"), kit.estatemap(model).split("Journey: An order")[1].split("<strong>")[0]):
+        steps = re.findall(r"<li>(?:Taken|Stored|Checked|Written|Sent out)(.*?)(?=<li>|</ol>)", lists)
+        assert [next(iter(re.findall(r">((?:Sent:|What is sent)[^<]*)<", x)), "") for x in steps] == sent
+
+
+def test_an_integration_s_steps_carry_its_data_unless_they_have_their_own():
+    model = _estate()
+    model["integrations"][0].update(via=[{"node": "shop-api", "data": "a request"}, "srv"], order="unknown")
+    model["integrations"][1]["to"]["data"] = "what came back"
+    flows = {f["id"]: f for f in kit.prepare_estate(model)["flows"]}
+    assert [h.get("data") for h in flows["int:feed"]["hops"]] == [None, "a request", "stock levels", "stock levels"]
+    assert [h.get("data") for h in flows["int:back"]["hops"]] == [None, "what came back"]
+    lists = _flow_lists(_seq_lists(model), "int:feed")
+    assert lists.count("Sent: stock levels") == 2, "a step in no known order is passed through, so it says what passes"
+
+
+def test_the_report_names_each_step_that_does_not_say_what_is_sent(capsys):
+    _, warnings = _asks()
+    line = "what is sent is not recorded at 3 steps, and the page says so: flow order step 2, flow order step 2.1, integration back step 2"
+    assert line in warnings
+    kit.estatemap_sequence(_estate())
+    assert line in capsys.readouterr().err
+    _, warnings = _asks(flows__0__hops__0__data="an order")
+    assert "flow order: step 1 starts the path, so what is sent to it is never shown: an order" in warnings
+    _, warnings = _asks(flows__0__hops__1__data="an order", flows__0__hops__1__sub__0__data="a line", integrations__1__data="returns")
+    assert "what is sent" not in warnings
+
+
+def test_an_integration_s_ends_and_middle_steps_can_cite_sources_of_their_own():
+    model = _estate()
+    model["integrations"][0].update(via=[{"node": "shop-api", "ev": "measured", "prov": ["p1"]}])
+    pm = kit.prepare_estate(model)
+    hops = next(f for f in pm["flows"] if f["id"] == "int:feed")["hops"]
+    assert [h["prov"] for h in hops] == [["int-source-1"], ["p1", "int-source-1"], ["int-source-1"]]
+    assert "p1" in _seq_data(kit.estatemap_sequence(model))["provenance"]
+    assert "integration feed: hop 2 cites provenance with no entry: p9" in _asks(
+        integrations__0__via=[{"node": "shop-api", "prov": ["p9"]}])[0]
+
+
 def test_an_integration_can_go_both_ways_or_say_its_direction_or_order_is_not_known():
     model = _estate()
     model["integrations"][0].update(direction="both", order="unknown", planned=True)
@@ -1408,6 +1460,8 @@ def _asks(**change):
     ({"who_runs": {"shopp": {"by": "us"}}}, "who_runs names no box: shopp"),
     ({"thresholds": {"amber": "soon"}}, "thresholds: amber is not a date: soon"),
     ({"software__os-a__score": float("nan")}, "not a number: software.os-a.score"),
+    ({"flows__0__hops__1__data": ["a", "b"]}, "flow order, hop to srv: what is sent must be words: ['a', 'b']"),
+    ({"integrations__0__to__data": {"a": 1}}, "integration feed: what is sent must be words: {'a': 1}"),
 ])
 def test_a_model_that_would_draw_with_something_missing_is_refused(change, said):
     errors, _ = _asks(**change)

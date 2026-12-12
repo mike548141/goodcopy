@@ -884,6 +884,15 @@ STEPS = r"""const pkSteps = (fl, open) => { const out = []; let prev = null, cou
     for (let x = e; x; x = x.parentElement) { const cs = getComputedStyle(x); faded *= +cs.opacity; const b = nums(cs.backgroundColor); if (!bg && b.length >= 3 && (b.length < 4 || b[3] === 1)) bg = b; }
     bg = bg || [255, 255, 255]; const ink = nums(getComputedStyle(e).color).slice(0, 3).map((v, k) => v * faded + bg[k] * (1 - faded)), [a, b] = [lum(ink), lum(bg)].sort((x, y) => y - x);
     return (a + 0.05) / (b + 0.05); };
+  // What is said of what is sent to a step: the model's words, that it has none, or nothing where the path starts.
+  const pkSent = (s, T) => !s.prev && !s.hop.loose ? '' : s.hop.data ? T.sent + ': ' + s.hop.data : T.sentUnknown;
+  // What an evidence meter opens, against the sources cited: each listed, and with its own strength where the heading does not say it.
+  const pkCited = (f, ids, ev, M) => { const pop = f.querySelector('.pk-em-pop:not([hidden])'), T = M.text, lv = { unknown: 0, inferred: 1, records: 2, measured: 3 }; if (!pop) return 'not shown';
+    const low = x => String(x || '').toLowerCase(), want = (ids || []).map(id => M.provenance[id]).filter(Boolean), got = [...pop.querySelectorAll('.pk-em-ps')].slice(0, want.length);
+    if (low(pop.querySelector('.pk-em-poph').textContent) !== low(T.evidence[ev])) return 'headed ' + pop.querySelector('.pk-em-poph').textContent;
+    const wrong = want.filter((p, i) => { const e = got[i], k = e && e.querySelector('.pk-em-kind'), own = p.ev || 'unknown', told = want.length > 1 || own !== ev;
+      return !e || !e.querySelector('b').textContent.includes(p.title) || !!k !== told || (told && (low(k.textContent) !== low(T.evidence[own]) || !k.querySelector('.pk-em-l' + lv[own]) || !(k.getBoundingClientRect().height > 0))); });
+    return wrong.length ? wrong.map(p => p.title + ' not as ' + (p.ev || 'unknown')).join('; ') : ''; };
   const pkHeads = (p, fl, none) => !!p.getAttribute('marker-end') === (!none && fl.direction !== 'unknown') && !!p.getAttribute('marker-start') === (!none && fl.direction === 'both');
   // What the model lists and the drawing cannot hold: each named, in a fold a reader can see and open.
   const pkUndrawn = (f, M, seen) => { const box = f.querySelector('.pk-em-ctl .pk-em-undrawn'), want = M.skipped || []; if (!want.length) return [!box, 'none'];
@@ -1058,7 +1067,8 @@ ESTATE = r"""async () => { const d = document, wait = ms => new Promise(r => set
         if (inner && (!drill || drill.textContent !== (inner === 1 ? T.openHopOne : T.openHop.replace('{n}', inner)))) return false;
         if (said.includes(T.notNow) !== away(steps[i]) || said.toLowerCase().includes(T.noOrder) !== !!h.loose) return false;
         return li.querySelector('.pk-em-num').textContent === steps[i].num && li.querySelector('[data-step]').textContent === (h.label || h.node)
-          && m.classList.contains('pk-em-l' + (level[h.ev] || 0)) && (!h.detail || li.querySelector(':scope > .pk-em-d:not(.pk-em-say)').textContent === h.detail); })) stepBad.push(fl.id);
+          && m.classList.contains('pk-em-l' + (level[h.ev] || 0)) && ((li.querySelector(':scope > .pk-em-d > .pk-em-sent') || {}).textContent || '') === pkSent(steps[i], T)
+          && (!h.detail || [...li.querySelectorAll(':scope > .pk-em-d:not(.pk-em-say)')].some(x => x.textContent === h.detail)); })) stepBad.push(fl.id);
     const toSeq = f.querySelector('.pk-em-ctl .pk-em-seqlink');
     if (seqAt && !(toSeq && seen(toSeq) && toSeq.getAttribute('href') === seqAt + '#s=' + encodeURIComponent(st) + '&f=' + encodeURIComponent(fl.id) && f.querySelector('.pk-em-pbd a.pk-em-seqlink')))
       linkBad.push(fl.id + ': ' + (toSeq ? toSeq.getAttribute('href') : 'no link'));
@@ -1090,7 +1100,7 @@ ESTATE = r"""async () => { const d = document, wait = ms => new Promise(r => set
     add('each flow draws a line from box to box along its path, each styled by how we know its step, with a head for each way it goes', lineCount > 0 && !lineBad.length,
         lineBad.slice(0, 4).join('; ') || n + ', ' + lineCount + ' lines, ' + gaps + ' across a step that is not there');
     add('each step is numbered on its box', !dotBad.length, dotBad.slice(0, 4).join('; ') || n);
-    add("each flow's panel lists its steps in order, with their words, detail and evidence", !stepBad.length, stepBad.slice(0, 4).join('; ') || n);
+    add("each flow's panel lists its steps in order, with their words, what is sent, detail and evidence", !stepBad.length, stepBad.slice(0, 4).join('; ') || n);
     if (seqAt) add('the map links each flow to its sequence', !linkBad.length, linkBad.slice(0, 4).join('; ') || n);
     add('while a flow is drawn the places keep full strength, and other boxes stand back and stay readable', dimmed > 0 && !dimBad.length, dimBad.slice(0, 4).join('; ') || dimmed + ' boxes stood back');
   }
@@ -1235,6 +1245,10 @@ ESTATE = r"""async () => { const d = document, wait = ms => new Promise(r => set
     const read = Object.entries(told).flatMap(([ev, list]) => list.slice(0, 3).map(n => [ev, n]));
     for (const [ev, n] of read) { await go(n.id); const m = f.querySelector('.pk-em-pbd .pk-em-howknow .pk-em-conf');
       if (!m || !m.classList.contains('pk-em-l' + level[ev]) || !m.parentElement.textContent.includes(T.evidence[ev])) wrong.push(n.id + ': ' + (m ? m.parentElement.textContent : 'nothing') + ', not ' + ev); }
+    const many = nodes.filter(n => live0(n) && n.kind !== 'layer' && n.kind !== 'env' && new Set((n.prov || []).map(id => (M.provenance[id] || {}).ev)).size > 1).slice(0, 3), lost = [];
+    for (const n of many) { await go(n.id); const m = f.querySelector('.pk-em-pbd .pk-em-howknow .pk-em-conf'); m.click(); await wait(120);
+      const ev = n.ev || Object.keys(level).sort((a, b) => level[b] - level[a]).find(x => n.prov.some(id => (M.provenance[id] || {}).ev === x)), no = pkCited(f, n.prov, ev, M); if (no) lost.push(n.id + ': ' + no); m.click(); await wait(80); }
+    if (many.length) add('a box with sources of different strengths lists each with its own', !lost.length, lost.join('; ') || many.map(n => n.id).join(', '));
     if (read.length) add("a box's detail says how well its own sources know it", !wrong.length, wrong.join('; ') || read.map(([ev, n]) => n.id + ' ' + ev).join(', ')); }
   const unnamed = nodes.find(n => n.kind === 'env' && !n.label && live0(n) && (n.children || []).some(live0));
   if (unnamed) { const kid = unnamed.children.find(live0), env = (M.envs || []).find(x => x.id === unnamed.env) || {}; await go(kid.id);
@@ -1346,12 +1360,16 @@ SEQUENCE = r"""async () => { const d = document, wait = ms => new Promise(r => s
     const items = f.querySelectorAll('.pk-es-steps ol.pk-em-path > li').length, fl = M.flows.find(x => x.id === sel.value);
     add('on a phone the chosen flow shows as a list of its steps', seen(app) && !seen(canvas) && !seen(list) && fl && items === fl.hops.length,
         items + ' steps listed' + (seen(canvas) ? '; the drawing shows' : ''));
+    const wide = []; for (const x of M.flows) { await pickState((x.in || [order[0]])[0]); await pick(x.id); const li = [...f.querySelectorAll('.pk-es-steps ol.pk-em-path > li')];
+      if (d.documentElement.scrollWidth > innerWidth + 1 || li.some(e => e.scrollWidth > e.clientWidth + 1)) wide.push(x.id + ' runs off the side');
+      pkSteps(x).forEach((s, i) => { const e = li[i] && li[i].querySelector(':scope > .pk-em-d > .pk-em-sent'); if ((e ? e.textContent : '') !== pkSent(s, T) || (e && !seen(e))) wide.push(x.id + ' step ' + s.num); }); }
+    add('and each step says what is sent, with nothing wider than the phone', !wide.length, wide.slice(0, 4).join('; ') || M.flows.length + ' flows and integrations');
     add('and no control offers to fill the window, which a phone never does', !seen(f.querySelector('[data-em="fill"]')));
     return out; }
   add('the page of sequences replaces its lists with the drawing', f.classList.contains('pk-es-on') && seen(app) && seen(canvas) && !seen(list));
   if (f.hasAttribute('data-pk-fill')) { const r = f.getBoundingClientRect();
     add('a page of sequences gives them the window', r.left <= 0.5 && Math.abs(r.width - innerWidth) <= 1 && r.height >= innerHeight - 60, Math.round(r.width) + ' x ' + Math.round(r.height)); }
-  const opened = M.flows, bad = {}, said = (k, what) => (bad[k] = bad[k] || []).push(what);
+  const recorded = { yes: 0, no: 0 }, opened = M.flows, bad = {}, said = (k, what) => (bad[k] = bad[k] || []).push(what);
   // Everything drawn for the flow now chosen, at the point in time now chosen, against the model.
   const readFlow = (fl, st, steps) => { const who = fl.id + ' at ' + st;
     const cols = [...f.querySelectorAll('.pk-es-col')], ids = cols.map(c => c.getAttribute('data-node')), want = [...new Set(steps.slice().sort((a, b) => a.sort[0] - b.sort[0] || a.sort[1] - b.sort[1] || a.sort[2] - b.sort[2]).map(s => s.hop.node))];
@@ -1370,7 +1388,7 @@ SEQUENCE = r"""async () => { const d = document, wait = ms => new Promise(r => s
       if (p.classList.contains('pk-es-offline') !== off(s) || (!off(s) && !p.classList.contains(s.hop.ev))) said('styled', who + ' step ' + s.num); });
     // Each step: its number, words and evidence, its detail under its own words and above the next step's.
     const dets = [...f.querySelectorAll('.pk-es-det')];
-    steps.forEach((s, i) => { const h = s.hop, words = h.label || boxOf(h.node).label, told = (h.detail || '') + (h.seen ? T.seen + ': ' + h.seen : ''), loose = h.loose ? T.noOrder : '';
+    steps.forEach((s, i) => { const h = s.hop, words = h.label || boxOf(h.node).label, sent = pkSent(s, T), told = sent + (h.detail || '') + (h.seen ? T.seen + ': ' + h.seen : ''), loose = h.loose ? T.noOrder : '';
       const row = msgs[i].getBoundingClientRect(), next = msgs[i + 1] ? msgs[i + 1].getBoundingClientRect().top : Infinity;
       const under = dets.filter(e => { const t = e.getBoundingClientRect().top; return t >= row.bottom - 1 && t < next; });
       [msgs[i], items[i]].forEach(e => { if (!e) return; const m = e.querySelector('.pk-em-conf');
@@ -1378,6 +1396,9 @@ SEQUENCE = r"""async () => { const d = document, wait = ms => new Promise(r => s
         if (e.classList.contains('pk-es-off') !== off(s)) said('styled', who + ' step ' + s.num + (e === items[i] ? ' in the list' : ''));
         if (gone && [e.querySelector('.pk-es-n'), e.querySelector('.pk-es-ml')].some(x => pkContrast(x) < 4.5)) said('styled', who + ' step ' + s.num + ' cannot be read');
         if (!m.classList.contains('pk-em-l' + (level[h.ev] || 0))) said('meter', who + ' step ' + s.num); });
+      if (sent) { recorded[h.data ? 'yes' : 'no']++; if (!under.some(e => seen(e.querySelector('.pk-em-sent')) && pkContrast(e.querySelector('.pk-em-sent')) >= 4.5 && e.querySelector('.pk-em-sent').textContent === sent)
+          || (items[i] && (items[i].querySelector(':scope > .pk-em-d > .pk-em-sent') || {}).textContent !== sent)) said('sent', who + ' step ' + s.num); }
+      else if (under.concat(items[i] ? [...items[i].querySelectorAll(':scope > .pk-em-d')] : []).some(e => e.querySelector('.pk-em-sent'))) said('sent', who + ' step ' + s.num + ', where nothing is');
       if (under.map(e => e.textContent).join('').toLowerCase() !== (loose + told).toLowerCase()) said('detail', who + ' step ' + s.num);
       const prev = s.prev ? s.prev.hop.node : null, here = boxOf(h.node).label, route = prev && prev !== h.node ? boxOf(prev).label + way + here : here;
       if (items[i] && (!items[i].querySelector('.pk-es-route').textContent.startsWith([route, loose].filter(Boolean).join(' · ')) || (told && !items[i].textContent.includes(told)))) said('listed', who + ' step ' + s.num); });
@@ -1385,6 +1406,7 @@ SEQUENCE = r"""async () => { const d = document, wait = ms => new Promise(r => s
     // Every label and detail sits below the one before it: nothing overlaps.
     const rects = [...f.querySelectorAll('.pk-es-msg, .pk-es-det')].map(e => e.getBoundingClientRect());
     if (!rects.every((r, i) => !i || r.top >= rects[i - 1].bottom - 1)) said('clear', who);
+    if (![...f.querySelectorAll('.pk-es-msg, .pk-es-det')].every(e => e.scrollWidth <= e.clientWidth + 1)) said('clear', who + ': words run past their step');
     if (base) { const links = [...cols.map((a, i) => [a, ids[i]]), ...msgs.concat(items).map((e, i) => [e.querySelector('a.pk-es-ml'), steps[i % steps.length].hop.node])];
       links.forEach(([a, node]) => { const href = a && a.getAttribute('href');
         if (href !== base + '#s=' + encodeURIComponent(opensAt(fl, st, node)) + '&f=' + encodeURIComponent(fl.id) + '&n=' + encodeURIComponent(node)) said('linked', who + ': ' + href); }); } };
@@ -1402,6 +1424,7 @@ SEQUENCE = r"""async () => { const d = document, wait = ms => new Promise(r => s
   tell('each arrow is drawn by how we know its step, or as not there, and so is its step in the list', 'styled');
   tell("each step has its own number and words", 'words');
   tell("each step's meter shows how we know it", 'meter');
+  add('each arrow says what is sent, or that it is not recorded, in the drawing and in the list', !bad.sent && recorded.yes + recorded.no > 0, bad.sent ? bad.sent.slice(0, 4).join('; ') : recorded.yes + ' say it, ' + recorded.no + ' not recorded');
   tell("each step's detail sits under its own words", 'detail');
   tell('no step\'s words lie over another\'s', 'clear');
   tell("each flow's steps are listed below the drawing, with where each comes from and goes to", 'listed');
@@ -1454,6 +1477,11 @@ SEQUENCE = r"""async () => { const d = document, wait = ms => new Promise(r => s
     const said = f.querySelector('.pk-em-pop:not([hidden]) .pk-em-seen');
     add('how a step was seen opens from its evidence meter', said && said.textContent === told.hops[i].seen, said ? said.textContent : 'not shown');
     meter.click(); await wait(100); }
+  { const all = M.flows.flatMap(fl => fl.hops.map((h, i) => [fl, h, i])).filter(([, h]) => h.prov && h.prov.length), odd = h => new Set([h.ev, ...h.prov.map(id => (M.provenance[id] || {}).ev)]).size > 1;
+    const read = [...all.filter(([, h]) => odd(h)).slice(0, 4), ...all.filter(([, h]) => !odd(h)).slice(0, 1)], lost = [];
+    for (const [fl, h, i] of read) { await pickState((fl.in || [order[0]])[0]); await pick(fl.id); const m = f.querySelectorAll('.pk-es-msg')[i].querySelector('.pk-em-conf'); m.click(); await wait(100);
+      const no = pkCited(f, h.prov, h.ev, M); if (no) lost.push(fl.id + ' step ' + (i + 1) + ': ' + no); m.click(); await wait(60); }
+    if (read.length) add("a step's evidence meter lists each source with its own strength where they differ", !lost.length, lost.join('; ') || read.map(([fl, , i]) => fl.id + ' step ' + (i + 1)).join(', ')); }
   if (location.protocol === 'file:') add('the point in time and flow are kept in the address', /(^|&)f=/.test(location.hash.slice(1)) && /(^|&)s=/.test(location.hash.slice(1)), location.hash);
   return out; }"""
 SEQUENCE_PRINT = r"""() => { const f = document.querySelector('figure.pk-em-seqfig'); if (!f) return null;
@@ -1461,7 +1489,8 @@ SEQUENCE_PRINT = r"""() => { const f = document.querySelector('figure.pk-em-seqf
   const when = (f.querySelector('.pk-em-step[aria-pressed="true"]') || {}).title || '', said = f.querySelector('.pk-es-when'), rows = [...f.querySelectorAll('.pk-es-steps li')];
   return [seen(f.querySelector('.pk-es-steps ol.pk-em-path')), seen(f.querySelector('.pk-es-title')),
           !seen(f.querySelector('.pk-es-canvas')), !seen(f.querySelector('.pk-em-ctl')), seen(said) && said.textContent.includes(when),
-          rows.length > 0 && rows.every(li => seen(li.querySelector(':scope > .pk-es-ev')))]; }"""
+          rows.length > 0 && rows.every(li => seen(li.querySelector(':scope > .pk-es-ev'))),
+          rows.slice(1).every(li => seen(li.querySelector(':scope > .pk-em-d > .pk-em-sent')) && li.scrollWidth <= li.clientWidth + 1)]; }"""
 SEQUENCE_OPEN = r"""async () => { const f = document.querySelector('figure.pk-em-seqfig'); if (!f) return null; @MODEL@
   const M = await pkModel(f.querySelector('script.pk-es-data'));
   const fl = M.flows.filter(x => x.in && x.in.length && x.in[0] !== M.states[0].id)[0] || M.flows[0];
@@ -1491,7 +1520,7 @@ def sequence_checks(pg, frame, mode: str) -> list:
     pg.emulate_media(media="print")
     s = frame.evaluate(SEQUENCE_PRINT)
     pg.emulate_media(media="screen")
-    out.append(["on paper the chosen flow prints as its title, the point in time, and its steps with how we know each", all(s), str(s)])
+    out.append(["on paper the chosen flow prints as its title, the point in time, and its steps with what is sent and how we know each", all(s), str(s)])
     # The address opens at what it names; a step's link opens the map there.
     want = frame.evaluate(SEQUENCE_OPEN)
     here = pg.url.split("#")[0]
