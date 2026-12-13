@@ -1,5 +1,6 @@
 {
   "licence": "Apache-2.0",
+  "visibility": "public",
   "flags": {
     "leakscan": {
       "args": ["--disable", "ipv6"],
