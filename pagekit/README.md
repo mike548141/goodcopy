@@ -329,7 +329,7 @@ to add a feature, are in `docs/optional-features.md`.
   cannot open the model keeps the lists, and says so above them
   (`text.cannotOpen`; empty for none). The lists hold every box, its points
   in time, software, support dates and open questions, and every flow's
-  steps; a box's facts, role, changes and sources are only in the diagram. `estate_data(html)` (or
+  steps, with what is sent and how we know each; a box's facts, role, changes and sources are only in the diagram. `estate_data(html)` (or
   `estate_data(html, "sequence")`) gives back the model a built page
   carries, as the browser reads it, for tests and tools.
 
@@ -363,7 +363,8 @@ to add a feature, are in `docs/optional-features.md`.
   or https, with no `#` and no spaces (write `%20`); without one, no link is
   drawn. With scripting off
   every flow's steps show as lists (linked to the map); on a phone and on
-  paper, the chosen flow shows as its steps listed. `estatemap_sequence()`
+  paper, the chosen flow shows as its steps listed, and paper adds the
+  integrations not drawn. `estatemap_sequence()`
   gives the figure alone for a page's content.
 
   The model is plain dicts, set out under *The estate map's model* below.
@@ -387,7 +388,7 @@ A key starting with an underscore is yours and is never read or reported.
 | On the model | What it holds |
 |---|---|
 | `title`, `lede`, `asof`, `about`, `sources`, `limits` | Words about the map: the last two are lists. There is no as-of line without `asof` |
-| `states` | The points in time, in order: `id`, `label`, `short`, `when`, `summary` |
+| `states` | The points in time, in order: `id` (a year may be a number), `label`, `short`, `when`, `summary` |
 | `envs` | Environments: `id`, `label`, `short`, `c` (the name of one of the page's colour tokens) |
 | `layers` | The rows, bottom first: `id`, `label`, `desc`, `within` (the layer it folds inside, to any depth) |
 | `geos`, `hosts` | Bands over the columns: `id`, `label`, `places` (ids), and `sub` on a host. A place in two is drawn in the first |
@@ -516,7 +517,9 @@ inside; without it the second box is drawn as calling the third.
 
 `data` says what moves along the arrow that reaches a hop. An integration's
 `data` is said at every hop after its first, unless a `via` or `to` has its
-own. A hop with none says "What is sent is not recorded" (`text.sentUnknown`),
+own. That is right for a `via` that only carries it; give one where something
+joins, leaves or changes its own `data`. `estate_report` names every `via` that
+says the integration's, so each can be read once. A hop with none says "What is sent is not recorded" (`text.sentUnknown`),
 hops inside a hop too: nothing is taken from the hop around it. The hop a path
 starts at has no arrow to it and says nothing. `ev` and `prov` are of the whole
 step, so cite the source of its `data` there as well.
@@ -529,7 +532,8 @@ step, so cite the source of its `data` there as well.
 | `prov` | Ids in `provenance`. On an end or a `via`, sources of its own, listed before the integration's `source` |
 
 **How we know.** The strength a meter shows is the `ev` of the box, step or
-supporter it is on, or, without one, that of the strongest source cited. A
+supporter it is on, or, without one, that of the strongest source cited (an
+integration's step takes the integration's first, as above). A
 source in `provenance` has its own `ev`, and one with none is listed as not
 known. A source written out where it is used (an integration's or a supporter's
 `source`) has the `ev` written in it, or else that of the integration or
@@ -537,9 +541,10 @@ supporter citing it. The same source cited at two strengths is listed at each,
 and `estate_report` says so: give it its own `ev` (a register is a document,
 however sure a tool made you of one line in it).
 
-A box with no `prov` of its own takes that of the nearest thing around it that
-has some, and its strength too unless the box gives its own `ev`. Its meter then says whose source it is:
-"recorded for Rack 2, which it sits in" (`text.borrowed`). So give a container
+A box with no `prov` of its own takes the sources of the nearest thing around
+it that has some, and the strength of the strongest of them unless the box
+gives its own `ev`. Its meter lists those sources either way, and says whose
+they are: "recorded for Rack 2, which it sits in" (`text.borrowed`). So give a container
 the source that covers what is inside it, and give a box the outer one's source
 does not cover a source, or an `ev`, of its own.
 
@@ -557,7 +562,8 @@ entry. `estate_report` gives both as lists (`errors`, `warnings`, `software`):
 |---|---|
 | A point in time, in an `in`, that the model does not have | A key the map does not read |
 | Boxes under a layer the model does not have; a layer within none, or within itself | Two boxes of one id |
-| `perPlace` naming no place, or where it is not read | A box or flow that exists at no point in time |
+| A box at none of the points in time that what it sits in exists at | A box or flow said to exist at no point in time (`in: []`) |
+| `perPlace` naming no place, or where it is not read | The steps an integration passes through that say its own `data` because they give none, in one line |
 | `ground` in a band, or in a place with no box in a layer | A path through a box that is not there at that point |
 | Two states, layers, flows or integrations of one id | A support date that is not a date |
 | A hop, via, `who_runs` or `supported_by` entry naming no box; `prov` with no entry | An `alt`, `zone`, `envTag`, grouping, change, geography or host naming what is not there |
@@ -566,7 +572,10 @@ entry. `estate_report` gives both as lists (`errors`, `warnings`, `software`):
 | | A source written out with no `ev` of its own and cited at more than one strength |
 | | The steps with no `data` recorded, in one line; `data` on the hop a path starts at, which is not shown |
 
-`prepare_estate(model, src_prov=…)` gives the model as the page draws it.
+`prepare_estate(model, src_prov=…)` gives the model as the page draws it. It
+refuses only a model with no point in time, and keeps what was found in the model as written: a
+prepared model is refused, and reported on, for the same faults when it is
+checked or drawn. To mend one, change the model and prepare it again.
 
 ## Where it has to work (measured November 2026)
 

@@ -3289,9 +3289,9 @@ function emBoxPane(E, id, quiet) {
 }
 /* One step of a flow's panel: a step whose box is not there says so. */
 function emHopItem(E, s) {
-  var sent = emSent(E, s), hop = s.hop, n = E.byId[hop.node], away = n && !emLives(n, E.v.at), say = [s.loose && emWord(E, "noOrder"), away && emWord(E, "notNow")].filter(Boolean);
+  var sent = emSent(E, s), hop = s.hop, n = E.byId[hop.node], name = hop.label || (n ? emName(E, n) : hop.node || ""), away = n && !emLives(n, E.v.at), say = [s.loose && emWord(E, "noOrder"), away && emWord(E, "notNow")].filter(Boolean);
   return emMk("li", "pk-em-" + emEv(hop.ev) + (away ? " pk-em-away" : ""), { "data-hop": s.key }, [emMk("span", "pk-em-num", { text: s.num }),
-    emBtn("pk-em-nl", { "data-step": hop.node || "", "data-k": "s:" + s.key, text: hop.label || hop.node || "" }),
+    emBtn("pk-em-nl", { "data-step": hop.node || "", "data-k": "s:" + s.key, text: name }),
     emMeter(E, hop.ev, hop.prov, hop.node, hop.seen), say.length ? emMk("div", "pk-em-d pk-em-say", { text: emInitial(say.join("; ")) }) : null,
     sent ? emMk("div", "pk-em-d", null, [sent]) : null, hop.detail ? emMk("div", "pk-em-d", { text: hop.detail }) : null]);
 }
@@ -3858,7 +3858,10 @@ function esBuild(S) {
   S.body = emMk("div", "pk-es-body");
   S.canvas = emMk("div", "pk-es-canvas", null, [S.heads, S.body]);
   S.list = emMk("div", "pk-es-steps");
-  S.main = emMk("div", "pk-em-main pk-es-main", null, [S.head, S.canvas, S.list]);
+  /* Paper has no controls, so what is not drawn is said after the steps there. */
+  var gone = emUndrawn(S);
+  if (gone) gone.open = true;
+  S.main = emMk("div", "pk-em-main pk-es-main", null, [S.head, S.canvas, S.list, gone && emMk("div", "pk-es-undrawn", null, [gone])]);
   S.pop = emMk("div", "pk-em-pop", { role: "dialog", "aria-label": emWord(S, "whereFrom"), hidden: true });
   S.shell = emMk("div", "pk-em-app", null, [emMk("div", "pk-em-ctl", null, esRail(S)), S.main, S.pop]);
   S.fig.insertBefore(S.shell, S.fig.querySelector(".pk-em-list"));

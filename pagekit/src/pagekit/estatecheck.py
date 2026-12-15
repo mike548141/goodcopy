@@ -125,7 +125,7 @@ class _Reader:
         self.answers = model.get("support_answers") or {}
         self.given: set[str] = set()
         #: Each source written out where it is used, by what names it: the
-        #: strengths it is cited at, and whether every citer gives it its own.
+        #: strengths it is cited at, and those that some citer gives none of their own.
         self.cited: dict[tuple[str, ...], set[str]] = {}
         self.unrated: set[tuple[str, ...]] = set()
 
@@ -357,7 +357,7 @@ def written(model: Mapping[str, Any]) -> tuple[list[str], list[str]]:
     for src, strengths in r.cited.items():
         if len(strengths) > 1 and src in r.unrated:
             named = [e for e in EVIDENCE if e in strengths] + sorted(strengths - set(EVIDENCE))
-            r.warnings.append(f"source {' · '.join(x for x in src[:2] if x)}: cited as {' and as '.join(named)}, so it is listed at each: "
+            r.warnings.append(f"source {' · '.join(x for x in src[:2] if x)}: cited as {' and as '.join(named)}, and taken as each: "
                               "give it an ev of its own")
     for (kind, key), n in sorted(r.unread.items()):
         a_kind = f"{'an' if kind[0] in 'aeiou' else 'a'} {kind}"
@@ -409,8 +409,6 @@ def drawn(pm: Mapping[str, Any], boxes: Mapping[str, Mapping[str, Any]]) -> tupl
                 errors.append(f"box {b['id']}: cites provenance with no entry: {p}")
         if b.get("alt") and b["alt"] not in boxes:
             warnings.append(f"box {b['id']}: its alt names no box: {b['alt']}")
-        if b.get("in") == [] and b.get("kind") != "layer":
-            warnings.append(f"box {b['id']}: exists at no point in time that what it sits in does, so it is never drawn")
     for p in pm["places"]:
         if p.get("in") == []:
             continue

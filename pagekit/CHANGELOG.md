@@ -263,3 +263,26 @@
   meter lists.
 - Estate maps: a word for who runs or supports a box that the map does not
   know no longer reaches a class name.
+- Estate maps: the lists say what the drawing does. Both pages' lists leave a
+  step in no known order without a number and say so beside it, and the next
+  step takes the number the drawing gives it; before, such a step was numbered
+  like the rest. The map's lists say how we know each step, as the sequences'
+  lists do, and what was seen at a step inside another. A step with no words of
+  its own shows its box's name everywhere, where the map showed the box's id.
+  On paper the page of sequences adds the integrations not drawn.
+- **A box at none of the points in time that what it sits in exists at is
+  refused**, since it would never be drawn; it was a warning. `in: []`, which
+  says so on purpose, is still one.
+- A model prepared first (`prepare_estate`) is refused and reported on for the
+  same faults as one drawn at once. Before, a box under a layer the model does
+  not have, or at a point in time it does not have, went missing without a word
+  if the model had been prepared.
+- `estate_report` names, in one line, the steps an integration passes through
+  that say its own `data` because they give none.
+- A point in time whose id is a number (a year, in a model read from a file)
+  works as one in words does. Before, whatever existed only at some of them
+  was never drawn.
+- The page of sequences carries, of a change, only the ids of the boxes it
+  shows.
+- `tools/probe.py`: the check that a box draws what is inside it says how many
+  boxes it opened and how many it left shut.

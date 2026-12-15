@@ -927,6 +927,7 @@ ESTATE = r"""async () => { const d = document, wait = ms => new Promise(r => set
   const fs = getComputedStyle(f), px = k => parseFloat(fs.getPropertyValue(k)), colMin = px('--em-col-min');
   const nodes = []; (function walk(ns) { ns.forEach(n => { nodes.push(n); walk(n.children || []); }); })(M.places || []);
   const byId = Object.fromEntries(nodes.map(n => [n.id, n]));
+  const nameOf = id => { const n = byId[id] || {}, env = (M.envs || []).find(x => n.kind === 'env' && x.id === n.env) || {}; return n.label || env.label || n.env || id; };
   const live0 = ({ in: states }) => !states || states.includes(M.states[0].id);
   const go = async id => { const b = d.createElement('button'); b.setAttribute('data-go', id); b.hidden = true;
     f.querySelector('.pk-em-ctl').appendChild(b); b.click(); b.remove(); await wait(250); };
@@ -976,7 +977,7 @@ ESTATE = r"""async () => { const d = document, wait = ms => new Promise(r => set
   const setMode = async v => { if (em('mode')) { em('mode').value = v; em('mode').dispatchEvent(new Event('change', {bubbles: true})); await tick(); } };
   const firstMode = em('mode') ? em('mode').value : '';
   await setMode('');
-  let states = 0, columns = 0, marked = 0, boxesRead = 0, opened = 0;
+  let states = 0, columns = 0, marked = 0, boxesRead = 0, opened = 0, leftShut = 0;
   const colBad = [], boxBad = [], markBad = [], same = (a, b) => a.length === b.length && [...a].sort().join('|') === [...b].sort().join('|');
   for (const [si, s] of M.states.entries()) {
     await at(s.id); em('openall').click(); await tick();
@@ -986,6 +987,7 @@ ESTATE = r"""async () => { const d = document, wait = ms => new Promise(r => set
     for (let k = 0; k < 60; k++) { const shut = grid.querySelector('.pk-em-node > .pk-em-nh > .pk-em-tog[aria-expanded="false"]:not([disabled]), .pk-em-place > .pk-em-ph2 > .pk-em-tog[aria-expanded="false"]');
       if (!shut) break; shut.click(); opened++; }
     await tick();
+    leftShut += grid.querySelectorAll('.pk-em-node > .pk-em-nh > .pk-em-tog[aria-expanded="false"]:not([disabled]), .pk-em-place > .pk-em-ph2 > .pk-em-tog[aria-expanded="false"]').length;
     const on = f.querySelector('[data-em-state="' + esc(s.id) + '"]').getAttribute('aria-pressed') === 'true';
     if (on && f.querySelector('[data-em="statebox"]').textContent.includes(s.label || s.short)) states++;
     const there = (M.places || []).filter(pl => shown(pl) && (pl.children || []).some(k => k.kind === 'layer' && holds(k)));
@@ -1012,7 +1014,7 @@ ESTATE = r"""async () => { const d = document, wait = ms => new Promise(r => set
   }
   add('each point in time is chosen and named', states === M.states.length, states + ' of ' + M.states.length);
   add('at each point in time the columns are the places with something in them', columns === M.states.length, colBad.join('; ') || columns + ' points in time');
-  add('each cell and each opened box draws every box the model has there, and no other', boxesRead > 0 && !boxBad.length, boxBad.slice(0, 5).join('; ') || boxesRead + ' boxes, ' + opened + ' opened');
+  add('each cell, and each box opened here (up to 60 at each point in time), draws every box the model has there, and no other', boxesRead > 0 && !boxBad.length, boxBad.slice(0, 5).join('; ') || boxesRead + ' boxes, ' + opened + ' opened, ' + leftShut + ' left shut and not read');
   add('each box is marked new, changed, leaving or gone as the model says', !markBad.length, markBad.slice(0, 5).join('; ') || marked + ' marks');
   { const split = [], lines = e => { const r = d.createRange(); r.selectNodeContents(e); return new Set([...r.getClientRects()].map(b => Math.round(b.top))).size; }; let counts = 0;
     for (const s of M.states) { await at(s.id);
@@ -1071,7 +1073,7 @@ ESTATE = r"""async () => { const d = document, wait = ms => new Promise(r => set
         const inner = (h.sub || []).length, drill = li.querySelector('[data-drill]');
         if (inner && (!drill || drill.textContent !== (inner === 1 ? T.openHopOne : T.openHop.replace('{n}', inner)))) return false;
         if (said.includes(T.notNow) !== away(steps[i]) || said.toLowerCase().includes(T.noOrder) !== !!h.loose) return false;
-        return li.querySelector('.pk-em-num').textContent === steps[i].num && li.querySelector('[data-step]').textContent === (h.label || h.node)
+        return li.querySelector('.pk-em-num').textContent === steps[i].num && li.querySelector('[data-step]').textContent === (h.label || nameOf(h.node))
           && m.classList.contains('pk-em-l' + (level[h.ev] || 0)) && ((li.querySelector(':scope > .pk-em-d > .pk-em-sent') || {}).textContent || '') === pkSent(steps[i], T)
           && (!h.detail || [...li.querySelectorAll(':scope > .pk-em-d:not(.pk-em-say)')].some(x => x.textContent === h.detail)); })) stepBad.push(fl.id);
     items.forEach((li, i) => { const h = fl.hops[i] || {}, m = li.querySelector(':scope > .pk-em-conf'), want = pkHint(h.prov, h.ev, '', M); if (m && m.title !== want) hintBad.push(fl.id + ' step ' + (i + 1) + ': "' + m.title + '", not "' + want + '"'); });
@@ -1505,10 +1507,12 @@ SEQUENCE = r"""async () => { const d = document, wait = ms => new Promise(r => s
 SEQUENCE_PRINT = r"""() => { const f = document.querySelector('figure.pk-em-seqfig'); if (!f) return null;
   const seen = e => !!e && e.getClientRects().length > 0 && e.getBoundingClientRect().height > 0;
   const when = (f.querySelector('.pk-em-step[aria-pressed="true"]') || {}).title || '', said = f.querySelector('.pk-es-when'), rows = [...f.querySelectorAll('.pk-es-steps li')];
+  const gone = at => [...f.querySelectorAll(at)].map(e => [e.textContent, seen(e)]), same = (a, b) => a.map(x => x[0]).join('|') === b.map(x => x[0]).join('|');
   return [seen(f.querySelector('.pk-es-steps ol.pk-em-path')), seen(f.querySelector('.pk-es-title')),
           !seen(f.querySelector('.pk-es-canvas')), !seen(f.querySelector('.pk-em-ctl')), seen(said) && said.textContent.includes(when),
           rows.length > 0 && rows.every(li => { const e = li.querySelector(':scope > .pk-es-ev'); return seen(e) && e.textContent === li.querySelector(':scope > .pk-em-conf').getAttribute('aria-label'); }),
-          rows.slice(1).every(li => seen(li.querySelector(':scope > .pk-em-d > .pk-em-sent')) && li.scrollWidth <= li.clientWidth + 1)]; }"""
+          rows.slice(1).every(li => seen(li.querySelector(':scope > .pk-em-d > .pk-em-sent')) && li.scrollWidth <= li.clientWidth + 1),
+          same(gone('.pk-em-ctl .pk-em-undrawn li'), gone('.pk-es-undrawn li').filter(x => x[1])) && gone('.pk-es-undrawn li').every(x => x[1])]; }"""
 SEQUENCE_OPEN = r"""async () => { const f = document.querySelector('figure.pk-em-seqfig'); if (!f) return null; @MODEL@
   const M = await pkModel(f.querySelector('script.pk-es-data'));
   const fl = M.flows.filter(x => x.in && x.in.length && x.in[0] !== M.states[0].id)[0] || M.flows[0];
@@ -1538,7 +1542,7 @@ def sequence_checks(pg, frame, mode: str) -> list:
     pg.emulate_media(media="print")
     s = frame.evaluate(SEQUENCE_PRINT)
     pg.emulate_media(media="screen")
-    out.append(["on paper the chosen flow prints as its title, the point in time, and its steps with what is sent and how we know each", all(s), str(s)])
+    out.append(["on paper the chosen flow prints as its title, the point in time, and its steps with what is sent and how we know each, then what is not drawn", all(s), str(s)])
     # The address opens at what it names; a step's link opens the map there.
     want = frame.evaluate(SEQUENCE_OPEN)
     here = pg.url.split("#")[0]

@@ -445,6 +445,7 @@ button.pk-inpane { font: inherit; color: var(--pk-accent); background: none; bor
 .pk-em-lsub, .pk-em-lmeta, .pk-em-lnote { color: var(--em-muted); font-size: .92em; }
 .pk-em-lnote { margin: 0 0 .3rem; }
 .pk-em-lmeta { display: block; }
+.pk-em-list .pk-em-lloose { list-style-type: "–  "; }   /* passed through in no known order: no number */
 .pk-em-list details > :not(summary) { margin-left: .4rem; }
 .pk-em-list summary { cursor: pointer; padding: .15rem 0; }
 .pk-em-lplaces, .pk-em-list .pk-em-llayers { list-style: none; padding-left: 0; }
@@ -822,7 +823,7 @@ a.pk-es-ml:hover, a.pk-es-ml:focus-visible { text-decoration: underline; color: 
 .pk-es-steps li.pk-es-off { border-left-style: dashed; border-left-color: var(--em-unk); }
 .pk-es-steps .pk-em-drill { display: inline-block; margin-left: 6px; }
 .pk-es-route { margin-top: 2px; }
-.pk-es-when, .pk-es-ev { display: none; }
+.pk-es-when, .pk-es-ev, .pk-es-undrawn { display: none; }
 /* A phone: the controls above the steps as a list; the drawing needs a wide
    screen. Paper: the chosen flow's title and its steps as a list. */
 @media (max-width: 640px) {
@@ -836,7 +837,7 @@ a.pk-es-ml:hover, a.pk-es-ml:focus-visible { text-decoration: underline; color: 
   .pk-es-on > .pk-em-app { display: block; height: auto; min-height: 0; border: 0; overflow: visible; }
   .pk-es-on .pk-em-ctl, .pk-es-on .pk-es-canvas, .pk-es-on .pk-em-pop, .pk-es-on .pk-em-drill, .pk-es-on .pk-em-conf { display: none !important; }
   .pk-es-on .pk-em-main { overflow: visible; }
-  .pk-es-when, .pk-es-ev { display: block; }
+  .pk-es-when, .pk-es-ev, .pk-es-undrawn { display: block; }
   .pk-es-on:not(.pk-es-has) > .pk-em-app { display: none; }
   .pk-es-on:not(.pk-es-has) > .pk-em-list { display: block; }
 }

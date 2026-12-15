@@ -949,7 +949,7 @@ def _cited_at(*given):
 def test_a_source_written_out_has_its_own_strength_or_its_citer_s_and_never_another_citer_s():
     each, said = _cited_at(("measured", None), ("records", None), ("inferred", None), ("records", None))
     assert each == [("measured", ["measured"]), ("records", ["records"]), ("inferred", ["inferred"]), ("records", ["records"])]
-    assert said == ["source Cable list · 2030-01: cited as measured and as records and as inferred, so it is listed at each: "
+    assert said == ["source Cable list · 2030-01: cited as measured and as records and as inferred, and taken as each: "
                     "give it an ev of its own"]
     each, said = _cited_at(("measured", "records"), ("records", "records"), (None, "records"))
     assert each == [("measured", ["records"]), ("records", ["records"]), ("records", ["records"])], "none of its own: its source's"
@@ -1054,6 +1054,39 @@ def test_prepare_leaves_the_callers_model_alone_and_is_idempotent():
     assert kit.prepare_estate(pm) == pm
 
 
+def test_a_point_in_time_can_be_named_by_a_number():
+    def years(one):
+        model = _estate(states=[{"id": one(2030)}, {"id": one(2031)}])
+        host = model["places"][0]["layers"]["host"][0]
+        host.update({"in": [one(2030)], "children": [{"id": "vm", "label": "Guest", "chg": {one(2030): "Moved"}}]})
+        model["flows"][0]["in"] = [one(2030)]
+        model["integrations"][0]["in_states"] = [one(2031)]
+        model["integrations"][1].update(in_states=[one(2031)], to={"name": "A partner"})
+        return model
+    assert kit.estatemap(years(int)) == kit.estatemap(years(str))
+    pm = kit.prepare_estate(years(int))
+    assert pm["places"][0]["children"][0]["children"][0]["in"] == ["2030"] and [f.get("in") for f in pm["flows"]] == [["2030"], ["2031"]]
+
+
+def test_a_model_prepared_first_is_refused_and_reported_for_the_same_faults():
+    model = _estate()
+    model["places"][1]["in"] = ["soon"]
+    model["places"][1]["layers"]["hosts"] = [{"id": "x", "labl": "Lost"}]
+    said = kit.estate_report(model)
+    assert len(said["errors"]) == 2 and any("'labl'" in w for w in said["warnings"])
+    pm = kit.prepare_estate(model)
+    for again in (pm, kit.prepare_estate(pm)):
+        assert kit.estate_report(again) == said
+        for build in (kit.check_estate, kit.estatemap, kit.estatemap_sequence):
+            with pytest.raises(kit.EstateModelError, match="soon"):
+                build(again)
+    fig = kit.estatemap(kit.prepare_estate(_estate()))
+    assert fig == kit.estatemap(_estate())
+    back = kit.estate_data(fig)
+    assert back["_prepared"] is True, "a page carries that it was checked, not what was found"
+    assert kit.estatemap(back) == fig, "and what it carries builds the same page"
+
+
 def test_check_returns_software_with_no_lifecycle_entry():
     assert kit.check_estate(_estate()) == ["os-z"]
 
@@ -1100,7 +1133,7 @@ def test_an_estate_map_carries_its_model_compressed_and_the_same_every_time():
     from pagekit.estatemap import DATA_LINE
     model = _estate()
     fig = kit.estatemap(model, ident="e")
-    assert kit.estate_data(fig) == json.loads(json.dumps(kit.prepare_estate(model), ensure_ascii=False))
+    assert kit.estate_data(fig) == json.loads(json.dumps({**kit.prepare_estate(model), "_prepared": True}, ensure_ascii=False))
     assert kit.estatemap(model, ident="e") == fig, "no time in the gzip header, so a re-render is byte-for-byte"
     data = fig.split('class="pk-em-data">')[1].split("</script>")[0].strip().split("\n")
     assert max(len(line) for line in data) <= DATA_LINE < 32, "no line a secret scanner reads as one key"
@@ -1187,7 +1220,8 @@ def test_an_estate_map_lists_every_box_and_flow_for_scripting_off_and_print():
     assert lists.count("<strong>") >= len(boxes)
     assert lists.index("<strong>East room</strong>") < lists.index("<strong>West room</strong>")
     assert "Base OS 9" in lists and "30 Jun 2031" in lists
-    assert "An order" in lists and '<ol><li>Written<span class="pk-em-lmeta">What is sent is not recorded.</span></li></ol>' in lists
+    assert "An order" in lists and ('<ol><li>Written<span class="pk-em-lmeta">What is sent is not recorded.</span>'
+                                    '<span class="pk-em-lmeta">How we know: not known</span></li></ol>') in lists
     assert "Stock feed" in lists
     assert "data-em-id" not in lists, "the script reads the model, never the lists"
 
@@ -1290,7 +1324,7 @@ def _seq_data(fig):
 
 
 def test_a_sequence_page_carries_the_flows_and_only_the_boxes_their_steps_name():
-    model = _estate(changes=[{"when": "2030-02", "what": "Shop moved", "ids": ["shop"]},
+    model = _estate(changes=[{"when": "2030-02", "what": "Shop moved", "ids": ["door", "shop"]},
                              {"when": "2030-03", "what": "Door fixed", "ids": ["door"]}], lede="What we run.")
     model["states"][0].update(when="2030", summary="As it stands.")
     model["places"][0]["layers"]["app"][0]["sub"] = "Till and stockroom"
@@ -1303,7 +1337,7 @@ def test_a_sequence_page_carries_the_flows_and_only_the_boxes_their_steps_name()
     assert "p1" in data["provenance"] and "p2" not in data["provenance"]
     assert sorted((p["title"], p.get("ev", "unknown")) for k, p in data["provenance"].items() if k != "p1") == [
         ("Interface list", "records"), ("Interface list", "unknown")], "one list, cited as records and with no strength given"
-    assert [c["what"] for c in data["changes"]] == ["Shop moved"]
+    assert [(c["what"], c["ids"]) for c in data["changes"]] == [("Shop moved", ["shop"])], "and of a change, the boxes the page has"
     assert "places" not in data and "software" not in data and "who_runs" not in data
     assert "sub" not in data["boxes"]["shop"] and "lede" not in data, "nothing the page never shows of a box or the map"
     assert data["states"][0] == {"id": "now", "label": "Now", "when": "2030"}
@@ -1351,6 +1385,62 @@ def test_the_sequence_lists_give_each_step_its_own_words_order_route_and_evidenc
         ("Checked", "Shop → Shop API", "from documents"),
         ("Written", "Shop API → Guest", "not known"),
         ("Sent out", "Server → Door", "from documents")]
+
+
+def _map_steps(model):
+    """The steps of the first flow in the map's lists."""
+    return kit.estatemap(model).split("Journey: An order")[1].split("<strong>")[0]
+
+
+def test_the_map_s_lists_say_how_we_know_each_step_and_each_step_inside_one():
+    model = _estate()
+    model["flows"][0]["hops"] = [
+        {"node": "shop", "label": "Taken", "ev": "measured"},
+        {"node": "srv", "label": "Stored", "ev": "inferred",
+         "sub": [{"node": "shop-api", "label": "Checked", "ev": "records", "detail": "Twice", "seen": "In a log"},
+                 {"node": "vm", "label": "Written"}]},
+        {"node": "door", "label": "Sent out", "ev": "records"}]
+    steps = re.findall(r"<li>(Taken|Stored|Checked|Written|Sent out)(.*?)How we know: ([^<]*)<", _map_steps(model))
+    assert [(words, ev) for words, _, ev in steps] == [
+        ("Taken", "read by a tool"), ("Stored", "inferred, needs confirming"), ("Checked", "from documents"),
+        ("Written", "not known"), ("Sent out", "from documents")]
+    assert "Twice" in steps[2][1] and "(Seen: In a log)" in steps[2][1]
+
+
+def test_a_step_in_no_known_order_has_no_number_in_either_page_s_lists():
+    model = _estate()
+    model["flows"][0].update(order="unknown", hops=[{"node": "shop", "label": "Taken"}, {"node": "srv", "label": "Stored"},
+                                                     {"node": "vm", "label": "Written"}, {"node": "door", "label": "Sent out"}])
+    for steps in (_map_steps(model), re.sub(r"</?a[^>]*>", "", _flow_lists(_seq_lists(model, map_href="m.html"), "order"))):
+        found = re.findall(r"<li([^>]*)>(Taken|Stored|Written|Sent out)(.*?)</li>", steps)
+        assert [(words, at.strip()) for at, words, _ in found] == [
+            ("Taken", ""), ("Stored", 'class="pk-em-lloose"'), ("Written", 'class="pk-em-lloose"'), ("Sent out", 'value="2"')]
+        assert ["order not recorded" in rest for *_, rest in found] == [False, True, True, False]
+    assert '.pk-em-lloose { list-style-type: "–' in (ROOT / "src/pagekit/kit.css").read_text(encoding="utf-8")
+
+
+def test_a_step_with_no_words_of_its_own_is_named_by_its_box_wherever_it_is_listed():
+    model = _estate(envs=[{"id": "live", "label": "Live service"}])
+    model["places"][0]["layers"]["app"].append({"id": "east-live", "kind": "env", "env": "live", "children": [{"id": "till", "label": "Till"}]})
+    model["flows"][0]["hops"] = [{"node": "shop"}, {"node": "east-live"}, {"node": "vm"}]
+    assert re.findall(r"<li>([^<]+)<", _map_steps(model)) == ["Shop", "Live service", "Guest"]
+    assert re.findall(r"<li>([^<]+) <", _flow_lists(_seq_lists(model), "order")) == ["Shop", "Live service", "Guest"]
+    model["integrations"] = [{"id": "a", "from": {"node": "east-live"}, "via": ["east-live", "east:host"], "to": {"node": "shop"}},
+                             {"id": "b", "from": {"node": "east-live"}, "via": ["vm", {"node": "till"}], "to": {"node": "east:app"}},
+                             {"id": "c", "from": {"node": "east-live"}, "to": {"name": "A partner"}}]
+    pm = kit.prepare_estate(model)
+    assert [[h["label"] for h in f["hops"]] for f in pm["flows"][1:]] == [
+        ["Live service", "Through: Servers", "Shop"], ["Live service", "Through: Guest", "Through: Till", "Applications"]]
+    assert pm["skipped"][0]["from"] == {"name": "Live service", "drawn": True}
+    got = _in_node(["emName", "emHopItem"], """(function () { var said = [];
+        globalThis.emSent = function () { return null; }; globalThis.emLives = function () { return true; }; globalThis.emEv = String;
+        globalThis.emWord = globalThis.emMeter = function () { return ""; }; globalThis.emMk = function () {};
+        globalThis.emBtn = function (cls, a) { said.push(a.text); };
+        var E = { v: {}, envs: { live: { label: "Live service" } },
+                  byId: { vm: { id: "vm", label: "Guest" }, e: { id: "e", kind: "env", env: "live" } } };
+        [{ node: "vm" }, { node: "e" }, { node: "vm", label: "Written" }, { node: "lost" }].forEach(function (hop) { emHopItem(E, { hop: hop }); });
+        return said; })()""")
+    assert got == ["Guest", "Live service", "Written", "lost"]
 
 
 def test_an_integration_with_no_evidence_given_is_never_called_measured():
@@ -1412,6 +1502,16 @@ def test_the_report_names_each_step_that_does_not_say_what_is_sent(capsys):
     assert "flow order: step 1 starts the path, so what is sent to it is never shown: an order" in warnings
     _, warnings = _asks(flows__0__hops__1__data="an order", flows__0__hops__1__sub__0__data="a line", integrations__1__data="returns")
     assert "what is sent" not in warnings
+
+
+def test_the_report_names_the_steps_that_say_an_integration_s_own_data_by_default():
+    line = "an integration's own data is said at 1 step it passes through, which gives none of its own: feed step 2"
+    assert line in _asks()[1]
+    _, warnings = _asks(integrations__0__via=["shop-api", {"node": "srv", "data": "a request"}, "door"],
+                        integrations__1__via=["vm"])
+    assert "said at 2 steps it passes through, which give none of their own: feed step 2, feed step 4\n" in warnings + "\n", (
+        "not the step with data of its own, nor one of an integration that gives no data")
+    assert "passes through, which" not in _asks(integrations__0__via=[{"node": "shop-api", "data": "stock levels"}])[1]
 
 
 def test_an_integration_s_ends_and_middle_steps_can_cite_sources_of_their_own():
@@ -1490,11 +1590,23 @@ def _asks(**change):
     ({"software__os-a__score": float("nan")}, "not a number: software.os-a.score"),
     ({"flows__0__hops__1__data": ["a", "b"]}, "flow order, hop to srv: what is sent must be words: ['a', 'b']"),
     ({"integrations__0__to__data": {"a": 1}}, "integration feed: what is sent must be words: {'a': 1}"),
+    ({"places__0__layers__host__0__children__1__in": ["end"]}, "box old: exists at end, and what it sits in only at now, mid, so it is never drawn"),
+    ({"places__1__in": ["end"], "places__1__layers__host__0__in": ["mid", "now"]}, "box srv~2: exists at now, mid, and what it sits in only at end"),
 ])
 def test_a_model_that_would_draw_with_something_missing_is_refused(change, said):
     errors, _ = _asks(**change)
     assert said in errors
     assert _asks()[0] == "", "the estate itself is sound"
+
+
+def test_only_the_outermost_box_at_none_of_its_parent_s_points_in_time_is_named():
+    errors, warnings = _asks(places__0__layers__host__0__children__1={"id": "old", "in": ["end"], "children": [{"id": "in-old", "in": ["end"]}]})
+    assert errors == "box old: exists at end, and what it sits in only at now, mid, so it is never drawn"
+    assert "never drawn" not in warnings, "refused, so not warned of as well"
+    errors, warnings = _asks(places__0__layers__host__0__children__1={"id": "old", "in": [], "children": [{"id": "in-old", "in": ["end"]}]})
+    assert [w for w in warnings.split("\n") if "never drawn" in w] == [
+        "box old: exists at no point in time that what it sits in does, so it is never drawn"]
+    assert errors == "", "a box said to exist at no point in time is left out on purpose, and what is inside it goes with it"
 
 
 def test_check_estate_raises_with_every_error_and_a_page_is_not_built():
@@ -1512,7 +1624,7 @@ def test_check_estate_raises_with_every_error_and_a_page_is_not_built():
     ({"places__0__layers__app__0__envTag": "prod"}, "box shop: its envTag names no environment: prod"),
     ({"places__0__layers__app__0__zone": "dmz"}, "box shop: its place has no zone dmz"),
     ({"places__0__layers__app__0__chg": {"then": "x"}}, "box shop: changes at a point in time the model does not have: then"),
-    ({"places__0__layers__host__0__children__1__in": ["end"]}, "box old: exists at no point in time that what it sits in does"),
+    ({"places__0__layers__host__0__children__1__in": []}, "box old: exists at no point in time that what it sits in does"),
     ({"geos": [{"id": "a", "places": ["east", "south"]}, {"id": "b", "places": ["east"]}]}, "geography a: names no place: south"),
     ({"geos": [{"id": "a", "places": ["east"]}, {"id": "b", "places": ["east", "west"]}]},
      "place east: in two of the model's geos, a and b; drawn in the first"),

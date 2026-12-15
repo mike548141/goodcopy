@@ -236,18 +236,29 @@ def _states_in(own: Sequence[str] | None, parent: list[str] | None, order: list[
     order; None for every state."""
     if own is None:
         return None if parent is None else list(parent)
-    have = set(own) if parent is None else set(own) & set(parent)
+    have = {str(s) for s in own}   # a year may be written as a number
+    have = have if parent is None else have & set(parent)
     return [s for s in order if s in have]
 
 
-def _inherit(n: dict, parent: list[str] | None, order: list[str]) -> None:
-    eff = _states_in(n.get("in"), parent, order)
+def _inherit(n: dict, parent: list[str] | None, order: list[str], never: list[tuple[dict, list[str], list[str]]]) -> None:
+    """Give a box and what is inside it the states they exist in. ``never``
+    gathers each box left with none, its own states and those of what it sits
+    in: the outermost only, since what is inside goes with it, and not a box
+    whose states are all ones the model does not have (`estatecheck.written`
+    names those)."""
+    own = n.get("in")
+    eff = _states_in(own, parent, order)
+    if eff == [] and own is not None and parent != []:
+        known = _states_in(own, None, order) or []
+        if known or not own:
+            never.append((n, known, parent or []))
     if eff is None or eff == order:
         n.pop("in", None)
     else:
         n["in"] = eff
     for c in n.get("children") or ():
-        _inherit(c, eff, order)
+        _inherit(c, eff, order, never)
 
 
 def _merge_text(given: Mapping[str, Any] | None, defaults: Mapping[str, Any]) -> dict[str, Any]:
@@ -327,8 +338,11 @@ def prepare_estate(model: Mapping[str, Any], *, src_prov: SrcProv | None = None)
 
     ``text`` and ``thresholds`` are filled from `DEFAULT_TEXT` and
     `DEFAULT_THRESHOLDS`. The result is marked prepared, so preparing it
-    again changes nothing, except that a ``src_prov`` given then is applied."""
-    return _prepare(model, src_prov)[0]
+    again changes nothing, except that a ``src_prov`` given then is applied.
+    Only a model with no point in time is refused here, but it keeps what `estate_report` finds in the
+    model as written, so drawing it, or checking it, refuses the same faults:
+    to mend one, change the model and prepare it again."""
+    return _prepare(model, src_prov)
 
 
 def estate_support(model: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
@@ -436,15 +450,18 @@ def _hop_evidence(hops: Iterable[dict], provenance: Mapping[str, Any]) -> None:
         _hop_evidence(h.get("sub") or [], provenance)
 
 
-def _prepare(model: Mapping[str, Any], src_prov: SrcProv | None) -> tuple[dict[str, Any], dict[str, list[str]], list[str]]:
-    """`prepare_estate`'s result, the ids it had to rename, and those given
-    support that name no box."""
+def _prepare(model: Mapping[str, Any], src_prov: SrcProv | None) -> dict[str, Any]:
+    """`prepare_estate`'s result. Its ``_prepared`` holds what only the model
+    as written could show (``errors`` and ``warnings``, for `_report`), so a
+    model prepared first is refused for the same faults as one drawn at once.
+    A page carries ``True`` there: its model passed when the page was built."""
     if model.get("_prepared"):
         again = copy.deepcopy(dict(model))
         _stamp_sources((b for place in again["places"] for b in _boxes(place)), src_prov)
-        return again, {}, []
+        return again
     m = copy.deepcopy(dict(model))
-    order = [str(s["id"]) for s in m.get("states") or []]
+    m["states"] = [{**s, "id": str(s["id"])} for s in m.get("states") or []]
+    order = [s["id"] for s in m["states"]]
     if not order:
         raise EstateModelError("a model needs at least one state")
     layers = list(m.get("layers") or [])
@@ -505,11 +522,13 @@ def _prepare(model: Mapping[str, Any], src_prov: SrcProv | None) -> tuple[dict[s
             place["children"].append({**g, "ground": True})
         tree.append(place)
 
+    never: list[tuple[dict, list[str], list[str]]] = []
     for place in tree:
-        _inherit(place, None, order)
+        _inherit(place, None, order, never)
 
     renamed = _unique_ids(tree)
     index = {b["id"]: b for place in tree for b in _boxes(place)}
+    names = _named({"places": tree, "layers": layers, "envs": m.get("envs") or []})
     for place in tree:   # a copy's alt may name a box copied beside it
         for b in _boxes(place):
             if b.get("alt") and b["alt"] not in index and f"{place['id']}/{b['alt']}" in index:
@@ -520,6 +539,7 @@ def _prepare(model: Mapping[str, Any], src_prov: SrcProv | None) -> tuple[dict[s
     text = _merge_text(m.get("text"), DEFAULT_TEXT)
     sources: dict[tuple, str] = {}
     skipped: list[dict[str, Any]] = []
+    by_default: list[str] = []   # the steps on the way that say the integration's own data
 
     def cite(src: Mapping[str, Any], ev: Any) -> list[str]:
         """A source written out where it is used, as one provenance entry for
@@ -545,16 +565,15 @@ def _prepare(model: Mapping[str, Any], src_prov: SrcProv | None) -> tuple[dict[s
             out_of: dict[str, Any] = {"id": str(integ.get("id")), "why": "no box for its end: " + ", ".join(loose),
                                       "label": str(integ.get("label") or integ.get("id"))}
             for end, e in (("from", frm), ("to", to)):
-                box = index.get(e.get("node"))
-                out_of[end] = {"name": str(e.get("name") or (box or {}).get("label") or e.get("node") or text["unnamedEnd"]),
-                               "drawn": box is not None}
+                out_of[end] = {"name": str(e.get("name") or names.get(str(e.get("node"))) or e.get("node") or text["unnamedEnd"]),
+                               "drawn": e.get("node") in index}
             if integ.get("direction") in ("both", "unknown"):
                 out_of["direction"] = integ["direction"]
             said = " ".join(str(x) for x in (_told(integ, text), *_way(integ, text)) if x)
             if said:
                 out_of["summary"] = said
             if integ.get("in_states"):
-                out_of["in"] = [s for s in order if s in set(integ["in_states"])]
+                out_of["in"] = _states_in(integ["in_states"], None, order)
             if integ.get("planned"):
                 out_of["planned"] = True
             skipped.append(out_of)
@@ -564,7 +583,7 @@ def _prepare(model: Mapping[str, Any], src_prov: SrcProv | None) -> tuple[dict[s
 
         def hop(at: Mapping[str, Any], label: Any, data: Any = None, detail: Any = None, ev: str = ev, pids: list[str] = pids) -> dict[str, Any]:
             node = at.get("node")
-            h: dict[str, Any] = {"node": node, "label": label or (index.get(node) or {}).get("label") or node, "ev": at.get("ev") or ev}
+            h: dict[str, Any] = {"node": node, "label": label or names.get(str(node)) or node, "ev": at.get("ev") or ev}
             cited = list(dict.fromkeys([*(at.get("prov") or []), *pids]))
             for k, v in (("prov", cited), ("data", at.get("data") or data), ("detail", detail)):
                 if v:
@@ -578,23 +597,27 @@ def _prepare(model: Mapping[str, Any], src_prov: SrcProv | None) -> tuple[dict[s
             if v.get("node") in met:
                 continue
             met.add(v.get("node"))
-            name = v.get("name") or (index.get(v.get("node")) or {}).get("label") or v.get("node")
+            name = v.get("name") or names.get(str(v.get("node"))) or v.get("node")
             hops.append(hop(v, f"{through}: {name}" if through else name, integ.get("data")))
             if integ.get("order") == "unknown":
                 hops[-1]["loose"] = True
+            if integ.get("data") and not v.get("data"):
+                by_default.append(f"{integ['id']} step {len(hops)}")
         last = to.get("detail") or "; ".join(str(integ[f]) for f in ("how", "when") if integ.get(f))
         hops.append(hop(to, to.get("name"), integ.get("data"), last))
         flow: dict[str, Any] = {"id": f"int:{integ['id']}", "kind": text["integrationKind"], "label": integ.get("label") or integ["id"],
                                 "summary": _told(integ, text), "from": frm.get("node"), "to": to.get("node"), "ev": ev,
                                 "integ": True, "hops": hops}
         if integ.get("in_states"):
-            flow["in"] = [s for s in order if s in set(integ["in_states"])]
+            flow["in"] = _states_in(integ["in_states"], None, order)
         if integ.get("planned"):
             flow["planned"] = True
         if integ.get("direction") in ("both", "unknown"):
             flow["direction"] = integ["direction"]
         flows.append(flow)
     for f in flows:
+        if f.get("in") is not None:
+            f["in"] = [str(s) for s in f["in"]]
         _hop_evidence(f.get("hops") or [], provenance)
         if f.get("order") == "unknown":   # a flow's own: the steps between its first and its last
             for h in (f.get("hops") or [])[1:-1]:
@@ -612,14 +635,26 @@ def _prepare(model: Mapping[str, Any], src_prov: SrcProv | None) -> tuple[dict[s
 
     out = {k: v for k, v in m.items() if k not in ("places", "integrations", "flows", "provenance", "text", "thresholds", "supported_by")}
     out.update(places=tree, flows=flows, provenance=provenance, text=text, who_runs=who, skipped=skipped, support_answers=answers,
-               thresholds=_merge_text(m.get("thresholds"), DEFAULT_THRESHOLDS), _prepared=True)
+               thresholds=_merge_text(m.get("thresholds"), DEFAULT_THRESHOLDS))
     for k, default in (("states", []), ("envs", []), ("layers", []), ("geos", []), ("hosts", []), ("software", {}),
                        ("changes", []), ("sources", []), ("limits", []), ("about", "")):
         out.setdefault(k, default)
     for env in out["envs"]:
         if env.get("c") and not _TOKEN.match(str(env["c"])):
             env.pop("c")   # a colour names one of the page's tokens, never a value written into a style
-    return out, renamed, unsupported
+    errors, warnings = estatecheck.written(model)
+    errors += [f"box {b['id']}: exists at {', '.join(own)}, and what it sits in only at {', '.join(around)}, so it is never drawn"
+               for b, own, around in never if own]
+    warnings += [f"box {b['id']}: exists at no point in time that what it sits in does, so it is never drawn" for b, own, _ in never if not own]
+    errors += [f"supported_by names no box: {bid}" for bid in unsupported]
+    warnings += [f"{len(new) + 1} boxes have the id {old}: what names it reaches the first, and the rest are drawn as {', '.join(new[:6])}"
+                 + ("…" if len(new) > 6 else "") for old, new in renamed.items()]
+    if by_default:
+        n = len(by_default)
+        warnings.append(f"an integration's own data is said at {n} step{'s' if n > 1 else ''} it passes through, which "
+                        f"{'give none of their own' if n > 1 else 'gives none of its own'}: {', '.join(by_default)}")
+    out["_prepared"] = {"errors": errors, "warnings": warnings}
+    return out
 
 
 def _told(integ: Mapping[str, Any], text: Mapping[str, Any]) -> str:
@@ -648,7 +683,8 @@ def estate_report(model: Mapping[str, Any], *, src_prov: SrcProv | None = None) 
     """What the map would not draw as the model's author wrote it:
 
     * ``errors``, for what would vanish: a box, flow or integration at a point
-      in time the model does not have, boxes under a layer it does not have,
+      in time the model does not have, a box at none of the points in time
+      that what it sits in exists at, boxes under a layer it does not have,
       ``perPlace`` naming no place or where it is not read, ground boxes of a
       place that takes no column, two flows, states or layers of one id, a
       layer within itself or within none, a hop or via naming no box,
@@ -664,8 +700,12 @@ def estate_report(model: Mapping[str, Any], *, src_prov: SrcProv | None = None) 
       not there, a tier named twice in one answer, an answer no box gives, a
       word for evidence, for who runs a thing, for a kind of supporter, for
       direction or for order that is not one of those the map knows, what is
-      sent given for the step a path starts at. And the steps whose ``data``
-      is not recorded, which the page says at each.
+      sent given for the step a path starts at, a source written out with no
+      strength of its own and cited at two. And, in a line each, the steps
+      whose ``data`` is not recorded, which the page says at each, and the
+      steps an integration passes through that say its own ``data`` because
+      they give none: true of what only carries it, and to be read once for
+      a step where something joins, leaves or changes.
     * ``software``: the ids boxes cite with no entry, whose marks show as not
       known.
 
@@ -675,16 +715,23 @@ def estate_report(model: Mapping[str, Any], *, src_prov: SrcProv | None = None) 
     return _report(model, src_prov)[1]
 
 
+def _named(pm: Mapping[str, Any]) -> dict[str, str]:
+    """Every box's name by id, as the script gives it (emName in kit.js): its
+    own label, else its layer's or its environment's, else its id."""
+    layers = {lay["id"]: lay.get("label") for lay in pm["layers"]}
+    envs = {e["id"]: e.get("label") for e in pm["envs"]}
+    return {b["id"]: str((b.get("heading") or layers.get(b.get("layer")) or b.get("layer")) if b.get("kind") == "layer" else
+                         b.get("label") or (b.get("kind") == "env" and envs.get(b.get("env"))) or b.get("env") or b["id"])
+            for p in pm["places"] for b in _boxes(p)}
+
+
 def _report(model: Mapping[str, Any], src_prov: SrcProv | None) -> tuple[dict[str, Any], dict[str, list[str]]]:
-    pm, renamed, unsupported = _prepare(model, src_prov)
+    pm = _prepare(model, src_prov)
     index = {b["id"]: b for place in pm["places"] for b in _boxes(place)}
-    errors, warnings = ([], []) if model.get("_prepared") else estatecheck.written(model)
+    found = pm["_prepared"] if isinstance(pm["_prepared"], dict) else {"errors": [], "warnings": []}
     more, also = estatecheck.drawn(pm, index)
-    more += [f"supported_by names no box: {bid}" for bid in unsupported]
-    also += [f"{len(new) + 1} boxes have the id {old}: what names it reaches the first, and the rest are drawn as {', '.join(new[:6])}"
-             + ("…" if len(new) > 6 else "") for old, new in renamed.items()]
     sw = pm.get("software") or {}
-    return pm, {"errors": errors + more, "warnings": warnings + also,
+    return pm, {"errors": found["errors"] + more, "warnings": found["warnings"] + also,
                 "software": sorted({s for b in index.values() for s in b.get("sw") or [] if s not in sw})}
 
 
@@ -693,8 +740,8 @@ def check_estate(model: Mapping[str, Any], *, src_prov: SrcProv | None = None) -
     `EstateModelError` naming every one of `estate_report`'s errors, one a
     line. Returns the software ids that boxes cite with no entry: a warning,
     not an error. ``src_prov`` is as for `prepare_estate`, so the provenance a
-    box's sources point at is checked too. A model already prepared is checked
-    for what it names; what its author wrote can only be checked before."""
+    box's sources point at is checked too. A model already prepared is
+    refused for the same faults as the one it was prepared from."""
     return _checked(_report(model, src_prov)[1])
 
 
@@ -833,6 +880,35 @@ def _sent(h: Mapping[str, Any], sent: bool, t: Mapping[str, Any]) -> str:
     return f'<span class="pk-em-lmeta">{words}</span>' if sent else ""
 
 
+def _known(h: Mapping[str, Any], t: Mapping[str, Any]) -> str:
+    """How we know a step, in words."""
+    ev = (t.get("evidence") or {}).get(h.get("ev") or "unknown")
+    return f'<span class="pk-em-lmeta">{_e(t["howWeKnow"])}: {_e(ev)}</span>' if ev else ""
+
+
+def _step_items(f: Mapping[str, Any], said: Callable[[Mapping[str, Any], str | None, bool], str]) -> str:
+    """A flow's steps as list items, those inside a step in a list of their
+    own in it, each holding what ``said`` gives for the step, the box it comes
+    from and whether anything is sent to it. A step in no known order has a
+    dash in place of a number, and the next takes the number after the last
+    one given, as the drawing has it."""
+    rows: list[list[str]] = []
+    count, skipped = 0, False
+    for num, h, prev, sent in estatecheck.steps(f):
+        words = said(h, prev, sent)
+        if "." in num:
+            rows[-1].append(f"<li>{words}</li>")
+        elif h.get("loose"):
+            rows.append([f'<li class="pk-em-lloose">{words}'])
+            skipped = True
+        else:
+            count += 1
+            at = f' value="{count}"' if skipped else ""
+            rows.append([f"<li{at}>{words}"])
+            skipped = False
+    return "".join(first + (f'<ol>{"".join(inner)}</ol>' if inner else "") + "</li>" for first, *inner in rows)
+
+
 def _planned(f: Mapping[str, Any], t: Mapping[str, Any]) -> str:
     return f' <span class="pk-em-ltag">{_e(t["tagPlanned"])}</span>' if f.get("planned") else ""
 
@@ -949,20 +1025,20 @@ def _outline(pm: dict, seq_href: str | None = None) -> str:
     flows = ""
     if pm["flows"]:
         items = []
+        names = _named(pm)
+
+        def step(h: Mapping[str, Any], prev: str | None, sent: bool) -> str:
+            return (_e(h.get("label") or names.get(str(h.get("node"))) or h.get("node"))
+                    + (f' <span class="pk-em-lsub">({_e(t["noOrder"])})</span>' if h.get("loose") else "")
+                    + (f' <span class="pk-em-lsub">{_e(h["detail"])}</span>' if h.get("detail") else "")
+                    + (f' <span class="pk-em-lsub">({_e(t["seen"])}: {_e(h["seen"])})</span>' if h.get("seen") else "")
+                    + _sent(h, sent, t) + _known(h, t))
         for f in pm["flows"]:
-            sent = {num: _sent(h, got, t) for num, h, _, got in estatecheck.steps(f)}
-            steps = "".join(f'<li>{_e(h.get("label") or h.get("node"))}'
-                            + (f' <span class="pk-em-lsub">{_e(h["detail"])}</span>' if h.get("detail") else "")
-                            + (f' <span class="pk-em-lsub">({_e(t["seen"])}: {_e(h["seen"])})</span>' if h.get("seen") else "")
-                            + sent[str(i)]
-                            + (("<ol>" + "".join(f'<li>{_e(s.get("label") or s.get("node"))}{sent[f"{i}.{j}"]}</li>'
-                                                 for j, s in enumerate(h["sub"], 1)) + "</ol>")
-                               if h.get("sub") else "") + "</li>" for i, h in enumerate(f.get("hops") or [], 1))
             seq = (f' <a class="pk-em-lseq" href="{_e(_hashed(seq_href, s=_first_state(pm["states"], f), f=f["id"]))}">'
                    f'{_e(t["seqOpen"])}</a>') if seq_href else ""
             items.append(f'<li><strong>{_e(f.get("kind") or "")}: {_e(f.get("label") or f["id"])}</strong>{_planned(f, t)}'
                          + (f' <span class="pk-em-lsub">{_e(f["summary"])}</span>' if f.get("summary") else "")
-                         + seq + f"<ol>{steps}</ol></li>")
+                         + seq + f"<ol>{_step_items(f, step)}</ol></li>")
         flows = _fold(f'<span class="pk-em-lhead">{_e(t["flows"])} ({len(items)})</span>', f'<ul class="pk-em-lflows">{"".join(items)}</ul>', small)
     listed = "".join(place(p) for p in places)
     note = f'<p class="pk-em-lnote">{_e(t["listInStates"])}</p>' if inherited and t.get("listInStates") else ""
@@ -1016,7 +1092,7 @@ def estatemap(model: Mapping[str, Any], *, src_prov: SrcProv | None = None, iden
     cap = (f'<figcaption class="pk-em-cap"><strong>{_e(pm.get("title") or "")}</strong>'
            + (f' <span>{_e(pm["lede"])}</span>' if pm.get("lede") else "")
            + (f' <span class="pk-em-asof">{_e(pm["asof"])}</span>' if pm.get("asof") else "") + "</figcaption>")
-    data = _data_block(_DATA_CLASS["map"], pm)
+    data = _data_block(_DATA_CLASS["map"], {**pm, "_prepared": True})
     attrs = ((' data-pk-fill="on"' if fill else "") + (f' data-em-seq="{_e(seq)}"' if seq else "")
              + (f' data-em-fail="{_e(t["cannotOpen"])}"' if t.get("cannotOpen") else ""))
     label = _e(pm.get("title") or t["aboutTitle"])
@@ -1093,6 +1169,7 @@ def _sequence_model(pm: dict) -> dict[str, Any]:
     with its name, the place it sits in and the points in time it exists at
     (its own within its parent's)."""
     where: dict[str, tuple[dict, dict]] = {}
+    names = _named(pm)
     for place in pm["places"]:
         for b in _boxes(place):
             where[b["id"]] = (b, place)
@@ -1102,7 +1179,7 @@ def _sequence_model(pm: dict) -> dict[str, Any]:
         if bid not in where:
             continue
         b, place = where[bid]
-        one: dict[str, Any] = {"label": b.get("label") or bid}
+        one: dict[str, Any] = {"label": names[bid]}
         for k in ("icon", "kindLabel", "in"):
             if b.get(k):
                 one[k] = b[k]
@@ -1116,7 +1193,7 @@ def _sequence_model(pm: dict) -> dict[str, Any]:
     if pm.get("skipped"):
         out["skipped"] = pm["skipped"]
     out.update(boxes=boxes, provenance={k: v for k, v in pm["provenance"].items() if k in prov_ids},
-               changes=[c for c in pm.get("changes") or [] if set(c.get("ids") or []) & cited])
+               changes=[{**c, "ids": [x for x in c["ids"] if x in cited]} for c in pm.get("changes") or [] if set(c.get("ids") or []) & cited])
     return out
 
 
@@ -1145,17 +1222,10 @@ def _sequence_outline(pm: dict, sm: dict, map_href: str | None) -> str:
             bits.append(f'<span class="pk-em-lmeta">{_e(h["detail"])}</span>')
         if h.get("seen"):
             bits.append(f'<span class="pk-em-lmeta">{_e(t["seen"])}: {_e(h["seen"])}</span>')
-        ev = (t.get("evidence") or {}).get(h.get("ev") or "unknown")
-        if ev:
-            bits.append(f'<span class="pk-em-lmeta">{_e(t["howWeKnow"])}: {_e(ev)}</span>')
-        return f"<li>{words}{''.join(bits)}"
+        return f"{words}{''.join(bits)}{_known(h, t)}"
 
     def flow(f: dict) -> str:
-        rows: dict[str, list[str]] = {}   # each step, then those inside it
-        for num, h, prev, sent in estatecheck.steps(f):
-            rows.setdefault(num.split(".")[0], []).append(step(f, h, prev, sent))
-        told = "".join(first + (f'<ol>{"".join(f"{x}</li>" for x in inner)}</ol>' if inner else "") + "</li>"
-                       for first, *inner in rows.values())
+        told = _step_items(f, lambda h, prev, sent: step(f, h, prev, sent))
         when = (f'<span class="pk-em-lmeta">{_e(t["inStates"])}: {_e(", ".join(states.get(x, x) for x in f["in"]))}</span>'
                 if f.get("in") else "")
         head = _e(f.get("label") or f["id"]) if f.get("integ") else f"{_e(f.get('kind') or '')}: {_e(f.get('label') or f['id'])}"
