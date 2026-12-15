@@ -735,6 +735,7 @@ html.pk-em-fill, html.pk-em-fill body { overflow: hidden; }
 .pk-em-poph .pk-em-conf { margin-left: 0; cursor: default; }
 .pk-em-m { margin: 0 0 8px; font-size: 12.5px; color: var(--em-muted); }
 .pk-em-seen { margin: 0 0 8px; }
+.pk-em-lent { margin: 0 0 4px; font-size: 12.5px; color: var(--em-muted); }
 .pk-em-ps { padding: 6px 0; border-top: 1px solid var(--em-line); }
 .pk-em-ps b, .pk-em-ps span { display: block; }
 .pk-em-ps span, .pk-em-ps ul { font-size: 12.5px; color: var(--em-muted); }

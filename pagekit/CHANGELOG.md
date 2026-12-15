@@ -249,3 +249,17 @@
 - The page of sequences no longer carries a box's `sub`, the map's `lede` or
   the summaries of its points in time, which it never showed; the README says
   what it does carry.
+- Estate maps: how we know is told of the right source. A source written out
+  where it is used can give its own strength (`ev`); without one it has that of
+  the integration or supporter citing it, never that of another that cites the
+  same source, and `estate_report` names a source cited at two strengths with
+  none of its own. An integration with no `ev` takes its source's. A box with
+  no source, which takes that of the nearest thing around it, says so and names
+  it (`text.borrowed`). A meter pointed at names a source only of the strength
+  it shows. A box citing a source that does not say its strength shows "not
+  known" and opens the source; before, its detail said nothing.
+- The page of sequences says what its lines mean and what they do not: the
+  line shows how we know the step, and what is sent comes from the sources its
+  meter lists.
+- Estate maps: a word for who runs or supports a box that the map does not
+  know no longer reaches a class name.

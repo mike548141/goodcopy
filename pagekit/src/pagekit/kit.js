@@ -2480,16 +2480,18 @@ function emSupport(E, n) {
   return n.sup ? { kind: by.length ? by[0].kind || "" : n.sup, by: by } : null;
 }
 function emRunClass(E, n, cls) {
-  var s = emSupport(E, n), r = s ? s.kind : (emOwner(E, n) || {}).by;
-  if (r && /^[a-z]+$/.test(r)) cls.push("pk-em-run-" + r);
+  var s = emSupport(E, n), r = emRunWord(s ? s.kind : (emOwner(E, n) || {}).by);
+  if (r) cls.push(r);
 }
+/* Only a word the page has a look for reaches a class name. */
+function emRunWord(r) { return ["us", "supplier", "shared", "maker", "unknown", "none"].indexOf(r) === -1 ? "" : "pk-em-run-" + r; }
 function emSupporter(s) { return (s.tier ? s.tier + ": " : "") + s.name; }
 function emOwnerLine(E, n) {
   var s = emSupport(E, n);
-  if (s) return emMk("span", "pk-em-runby pk-em-run-" + s.kind,
+  if (s) return emMk("span", "pk-em-runby " + emRunWord(s.kind),
     { text: s.by.length ? emSupporter(s.by[0]) + (s.by.length > 1 ? " +" + (s.by.length - 1) : "") : emOf(E.T.supportFirst, s.kind) || s.kind });
   if (!n.run) return null;
-  return emMk("span", "pk-em-runby pk-em-run-" + (n.run.by || ""), { text: n.run.who || emOf(E.T.runBy, n.run.by) || "" });
+  return emMk("span", "pk-em-runby " + emRunWord(n.run.by), { text: n.run.who || emOf(E.T.runBy, n.run.by) || "" });
 }
 
 /* ── a box ── */
@@ -3070,12 +3072,15 @@ function emPickFlow(E, id) {
 /* ── how we know: a three-bar meter, and the popover it opens ── */
 function emEvWord(E, ev) { return emOf(E.T.evidence, ev || "unknown") || ev || ""; }
 function emBars() { return [emMk("i"), emMk("i"), emMk("i")]; }
-function emMeter(E, ev, ids, node, seen) {
-  var slot = E.meters.length, lead = null, hint = emEvWord(E, ev);
-  E.meters.push({ ev: ev, ids: ids || [], node: node, seen: seen || "" });
-  /* The hint names a source of the strength shown, where one is cited. */
-  (ids || []).forEach(function (id) { var p = E.prov[id]; if (p && (!lead || (emEv(p.ev) === emEv(ev) && emEv(lead.ev) !== emEv(ev)))) lead = p; });
+/* The hint names the first source cited of the strength shown, and where none
+ * has it no source at all: the meter still opens them all. "lent" says whose
+ * they are when the box has none of its own. */
+function emMeter(E, ev, ids, node, seen, lent) {
+  var slot = E.meters.length, hint = emEvWord(E, ev);
+  var lead = (ids || []).map(function (id) { return E.prov[id]; }).filter(function (p) { return p && emEv(p.ev) === emEv(ev); })[0];
+  E.meters.push({ ev: ev, ids: ids || [], node: node, seen: seen || "", lent: lent || "" });
   if (lead) hint += " · " + (lead.when ? emDay(E, lead.when) + " · " : "") + (lead.title || "");
+  if (lent) hint += " · " + lent;
   return emBtn("pk-em-conf pk-em-l" + emLevel(ev),
     { "data-pop": "m" + slot, "aria-expanded": "false", title: hint, "aria-label": emWord(E, "howWeKnow") + ": " + emEvWord(E, ev) }, emBars());
 }
@@ -3098,12 +3103,15 @@ function emPopOpen(E, btn) {
   emPopClose(E);
   if (!m || again) return;
   var shut = emBtn("pk-em-x", { "data-popclose": "1", "aria-label": emWord(E, "close"), text: "×" });
+  var cited = m.ids.map(function (id) { return E.prov[id] && { id: id, p: E.prov[id] }; }).filter(Boolean);
+  var unrated = cited.length && emEv(m.ev) === "unknown";
   var kids = [shut,
     emMk("p", "pk-em-poph", null, [emMk("span", "pk-em-conf pk-em-l" + emLevel(m.ev), { "aria-hidden": "true" }, emBars()), emInitial(emEvWord(E, m.ev))]),
-    emMk("p", "pk-em-m", { text: emOf(E.T.evidenceMeaning, m.ev || "unknown") || "" }),
-    m.seen ? emMk("p", "pk-em-seen", { text: m.seen }) : null];
-  /* The heading is the strongest; each source says its own kind wherever the heading does not say it already. */
-  var cited = m.ids.map(function (id) { return E.prov[id] && { id: id, p: E.prov[id] }; }).filter(Boolean);
+    emMk("p", "pk-em-m", { text: unrated ? emWord(E, "unratedSource") : emOf(E.T.evidenceMeaning, m.ev || "unknown") || "" }),
+    m.seen ? emMk("p", "pk-em-seen", { text: m.seen }) : null,
+    m.lent && cited.length ? emMk("p", "pk-em-lent", { text: emInitial(m.lent) + ":" }) : null];
+  /* The heading is the strength the model states, or else that of the strongest source cited; each source says its own
+   * wherever the heading does not say it already. */
   cited.forEach(function (c) {
     var id = c.id, p = c.p, kind = cited.length > 1 || emEv(p.ev) !== emEv(m.ev)
       ? emMk("span", "pk-em-kind", null, [emMk("i", "pk-em-conf pk-em-l" + emLevel(p.ev), { "aria-hidden": "true" }, emBars()), emInitial(emEvWord(E, emEv(p.ev)))]) : null;
@@ -3179,10 +3187,16 @@ function emTrail(E, id) {
   }
   return up.reverse();
 }
-function emProvFor(E, n) { for (var c = n; c; c = E.byId[E.parent[c.id]]) if (c.prov && c.prov.length) return c.prov; return []; }
+/* The sources of a box, and what holds them: its own, or, when it has none,
+ * those of the nearest thing around it that has ("from"). */
+function emProvFor(E, n) {
+  for (var c = n; c; c = E.byId[E.parent[c.id]]) if (c.prov && c.prov.length) return { ids: c.prov, from: c === n ? null : c };
+  return { ids: [], from: null };
+}
+/* The strongest of the sources cited; one that does not say is not known. */
 function emBestEvidence(E, ids) {
   var top = -1, name = null;
-  ids.forEach(function (id) { var p = E.prov[id], lv = p ? emLevel(p.ev) : -1; if (lv > top) { top = lv; name = p.ev; } });
+  ids.forEach(function (id) { var p = E.prov[id], lv = p ? emLevel(p.ev) : -1; if (lv > top) { top = lv; name = emEv(p.ev); } });
   return name;
 }
 function emSwCard(E, sid) {
@@ -3234,8 +3248,9 @@ function emBoxPane(E, id, quiet) {
     return emMk("span", emLives(n, s.id) ? "pk-em-on" : null, { title: s.label || null, text: s.short || s.id });
   })));
   if (n.chg) E.D.states.forEach(function (s) { if (emOf(n.chg, s.id)) out.push(emLabelled(s.short || s.id, n.chg[s.id])); });
-  var ids = emProvFor(E, n), ev = n.ev || emBestEvidence(E, ids);
-  if (ev) out.push(emMk("p", "pk-em-howknow", null, [emWord(E, "howWeKnow") + ":", emMeter(E, ev, ids, n.id), emMk("span", null, { text: emEvWord(E, ev) })]));
+  var src = emProvFor(E, n), ev = n.ev || emBestEvidence(E, src.ids);
+  var lent = src.from && emWord(E, "borrowed").replace("{name}", function () { return emName(E, src.from); });
+  if (ev) out.push(emMk("p", "pk-em-howknow", null, [emWord(E, "howWeKnow") + ":", emMeter(E, ev, src.ids, n.id, "", lent), emMk("span", null, { text: emEvWord(E, ev) })]));
   if (n.sub && n.kind === "place") out.push(emMk("p", "pk-em-lead", { text: n.sub }));
   if (n.role) out.push(emMk("p", null, { text: n.role }));
   if (n.fate) out.push(emLabelled(T.fate, n.fate));

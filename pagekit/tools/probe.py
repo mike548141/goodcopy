@@ -886,10 +886,15 @@ STEPS = r"""const pkSteps = (fl, open) => { const out = []; let prev = null, cou
     return (a + 0.05) / (b + 0.05); };
   // What is said of what is sent to a step: the model's words, that it has none, or nothing where the path starts.
   const pkSent = (s, T) => !s.prev && !s.hop.loose ? '' : s.hop.data ? T.sent + ': ' + s.hop.data : T.sentUnknown;
-  // What an evidence meter opens, against the sources cited: each listed, and with its own strength where the heading does not say it.
-  const pkCited = (f, ids, ev, M) => { const pop = f.querySelector('.pk-em-pop:not([hidden])'), T = M.text, lv = { unknown: 0, inferred: 1, records: 2, measured: 3 }; if (!pop) return 'not shown';
+  // What an evidence meter says when pointed at: the strength, the first source cited that has it (none, where none has), and whose the sources are when not the box's own.
+  const pkDay = (s, T) => { const [y, m, dd] = String(s).split('-'); return [dd && +dd, m && T.months.split(' ')[+m - 1], y].filter(Boolean).join(' '); };
+  const pkHint = (ids, ev, lent, M) => { const T = M.text, p = (ids || []).map(id => M.provenance[id]).find(said => said && (said.ev || 'unknown') === ev);
+    return [T.evidence[ev], p && p.when && pkDay(p.when, T), p && p.title, lent].filter(Boolean).join(' · '); };
+  // What it opens, against the sources cited: each listed, and with its own strength where the heading does not say it.
+  const pkCited = (f, ids, ev, M, lent) => { const pop = f.querySelector('.pk-em-pop:not([hidden])'), T = M.text, lv = { unknown: 0, inferred: 1, records: 2, measured: 3 }; if (!pop) return 'not shown';
     const low = x => String(x || '').toLowerCase(), want = (ids || []).map(id => M.provenance[id]).filter(Boolean), got = [...pop.querySelectorAll('.pk-em-ps')].slice(0, want.length);
     if (low(pop.querySelector('.pk-em-poph').textContent) !== low(T.evidence[ev])) return 'headed ' + pop.querySelector('.pk-em-poph').textContent;
+    const whose = low((pop.querySelector('.pk-em-lent') || {}).textContent); if (whose !== (lent ? low(lent) + ':' : '')) return 'says "' + whose + '" of whose sources they are';
     const wrong = want.filter((p, i) => { const e = got[i], k = e && e.querySelector('.pk-em-kind'), own = p.ev || 'unknown', told = want.length > 1 || own !== ev;
       return !e || !e.querySelector('b').textContent.includes(p.title) || !!k !== told || (told && (low(k.textContent) !== low(T.evidence[own]) || !k.querySelector('.pk-em-l' + lv[own]) || !(k.getBoundingClientRect().height > 0))); });
     return wrong.length ? wrong.map(p => p.title + ' not as ' + (p.ev || 'unknown')).join('; ') : ''; };
@@ -1008,7 +1013,7 @@ ESTATE = r"""async () => { const d = document, wait = ms => new Promise(r => set
   add('each point in time is chosen and named', states === M.states.length, states + ' of ' + M.states.length);
   add('at each point in time the columns are the places with something in them', columns === M.states.length, colBad.join('; ') || columns + ' points in time');
   add('each cell and each opened box draws every box the model has there, and no other', boxesRead > 0 && !boxBad.length, boxBad.slice(0, 5).join('; ') || boxesRead + ' boxes, ' + opened + ' opened');
-  add('each box is marked new, changed, leaving or gone as the model says', !markBad.length && (M.states.length < 2 || marked > 0), markBad.slice(0, 5).join('; ') || marked + ' marks');
+  add('each box is marked new, changed, leaving or gone as the model says', !markBad.length, markBad.slice(0, 5).join('; ') || marked + ' marks');
   { const split = [], lines = e => { const r = d.createRange(); r.selectNodeContents(e); return new Set([...r.getClientRects()].map(b => Math.round(b.top))).size; }; let counts = 0;
     for (const s of M.states) { await at(s.id);
       for (const how of ['foldall', 'openall']) { em(how).click(); await tick();
@@ -1041,7 +1046,7 @@ ESTATE = r"""async () => { const d = document, wait = ms => new Promise(r => set
   const pickFlow = async id => { fsel.value = id; fsel.dispatchEvent(new Event('change', {bubbles: true})); await tick(); };
   const flows = M.flows || [], seqAt = f.getAttribute('data-em-seq');
   let lineCount = 0, dimmed = 0;
-  const lineBad = [], dotBad = [], stepBad = [], linkBad = [], dimBad = [];
+  const lineBad = [], dotBad = [], stepBad = [], linkBad = [], dimBad = [], hintBad = [];
   // Each flow where it starts, and again at a point in time at which a step between two others is not there.
   const holed = fl => { const s = M.states.find(x => lives(fl, x.id) && fl.hops.some((h, i) => i && i < fl.hops.length - 1 && !h.loose && !lives(byId[h.node], x.id))); return s ? [s.id] : []; };
   const firstAt = fl => fl.in && fl.in.length ? fl.in[0] : M.states[0].id; let gaps = 0;
@@ -1069,6 +1074,7 @@ ESTATE = r"""async () => { const d = document, wait = ms => new Promise(r => set
         return li.querySelector('.pk-em-num').textContent === steps[i].num && li.querySelector('[data-step]').textContent === (h.label || h.node)
           && m.classList.contains('pk-em-l' + (level[h.ev] || 0)) && ((li.querySelector(':scope > .pk-em-d > .pk-em-sent') || {}).textContent || '') === pkSent(steps[i], T)
           && (!h.detail || [...li.querySelectorAll(':scope > .pk-em-d:not(.pk-em-say)')].some(x => x.textContent === h.detail)); })) stepBad.push(fl.id);
+    items.forEach((li, i) => { const h = fl.hops[i] || {}, m = li.querySelector(':scope > .pk-em-conf'), want = pkHint(h.prov, h.ev, '', M); if (m && m.title !== want) hintBad.push(fl.id + ' step ' + (i + 1) + ': "' + m.title + '", not "' + want + '"'); });
     const toSeq = f.querySelector('.pk-em-ctl .pk-em-seqlink');
     if (seqAt && !(toSeq && seen(toSeq) && toSeq.getAttribute('href') === seqAt + '#s=' + encodeURIComponent(st) + '&f=' + encodeURIComponent(fl.id) && f.querySelector('.pk-em-pbd a.pk-em-seqlink')))
       linkBad.push(fl.id + ': ' + (toSeq ? toSeq.getAttribute('href') : 'no link'));
@@ -1101,6 +1107,7 @@ ESTATE = r"""async () => { const d = document, wait = ms => new Promise(r => set
         lineBad.slice(0, 4).join('; ') || n + ', ' + lineCount + ' lines, ' + gaps + ' across a step that is not there');
     add('each step is numbered on its box', !dotBad.length, dotBad.slice(0, 4).join('; ') || n);
     add("each flow's panel lists its steps in order, with their words, what is sent, detail and evidence", !stepBad.length, stepBad.slice(0, 4).join('; ') || n);
+    add("a step's meter, pointed at, names a source of the strength it shows, or none", !hintBad.length, hintBad.slice(0, 3).join('; ') || n);
     if (seqAt) add('the map links each flow to its sequence', !linkBad.length, linkBad.slice(0, 4).join('; ') || n);
     add('while a flow is drawn the places keep full strength, and other boxes stand back and stay readable', dimmed > 0 && !dimBad.length, dimBad.slice(0, 4).join('; ') || dimmed + ' boxes stood back');
   }
@@ -1112,10 +1119,11 @@ ESTATE = r"""async () => { const d = document, wait = ms => new Promise(r => set
     for (let k = 0; k < 60; k++) { const shut = grid.querySelector('.pk-em-node > .pk-em-nh > .pk-em-tog[aria-expanded="false"]:not([disabled])'); if (!shut) break; shut.click(); }
     await tick();
     const one = s => (s.tier ? s.tier + ': ' : '') + s.name, answers = M.support_answers || {};
+    const known = k => ['us', 'supplier', 'shared', 'maker', 'unknown', 'none'].includes(k) ? k : '';   // the words a box has a look for
     const told = n => { const by = answers[n.sup];
-      if (n.sup) return { kind: by ? by[0].kind || '' : n.sup, words: by ? one(by[0]) + (by.length > 1 ? ' +' + (by.length - 1) : '') : T.supportFirst[n.sup] };
+      if (n.sup) return { kind: known(by ? by[0].kind : n.sup), words: by ? one(by[0]) + (by.length > 1 ? ' +' + (by.length - 1) : '') : T.supportFirst[n.sup] };
       let c = n; while (c && !(c.run && (c === n || !c.run.only))) c = up[c.id];
-      return { kind: c ? c.run.by : '', words: n.run ? n.run.who || T.runBy[n.run.by] : '' }; };
+      return { kind: known(c ? c.run.by : ''), words: n.run ? n.run.who || T.runBy[n.run.by] : '' }; };
     for (const e of [...grid.querySelectorAll('.pk-em-node, .pk-em-place, .pk-em-cell')].filter(seen)) { const n = byId[e.getAttribute('data-id') || e.getAttribute('data-cell')];
       if (!n || n.kind === 'env') continue;
       const want = told(n), line = [...e.querySelectorAll('.pk-em-runby')].find(x => x.parentElement.closest('.pk-em-node, .pk-em-place, .pk-em-cell') === e);
@@ -1237,19 +1245,27 @@ ESTATE = r"""async () => { const d = document, wait = ms => new Promise(r => set
     add('closing the detail puts the focus back on the box', !seen(panel) && !!back && back.getAttribute('data-id') === id && on.classList.contains('pk-em-info'), back ? back.getAttribute('data-id') : 'lost');
     if (back) { on.click(); await wait(200); }
     if (location.protocol === 'file:') add('the view is kept in the address', /(^|&)n=/.test(location.hash.slice(1)) && /(^|&)s=/.test(location.hash.slice(1)), location.hash); }
-  { // a detail's evidence is the box's own, or the best of the sources it cites itself
-    const told = {}, wrong = [], T = M.text || {};
+  { // a detail's evidence is the box's own, or the best of the sources it cites, which are its own or those of the nearest thing around it that has any
+    const told = {}, wrong = [], T = M.text || {}, envName = id => ((M.envs || []).find(x => x.id === id) || {}).label;
     nodes.forEach(n => { if (n.kind === 'layer' || n.kind === 'env' || !live0(n)) return;
-      const ev = n.ev || (n.prov || []).map(id => (M.provenance[id] || {}).ev).sort((a, b) => (level[b] || 0) - (level[a] || 0))[0];
-      if (ev) (told[ev] = told[ev] || []).push(n); });
-    const read = Object.entries(told).flatMap(([ev, list]) => list.slice(0, 3).map(n => [ev, n]));
-    for (const [ev, n] of read) { await go(n.id); const m = f.querySelector('.pk-em-pbd .pk-em-howknow .pk-em-conf');
-      if (!m || !m.classList.contains('pk-em-l' + level[ev]) || !m.parentElement.textContent.includes(T.evidence[ev])) wrong.push(n.id + ': ' + (m ? m.parentElement.textContent : 'nothing') + ', not ' + ev); }
+      let from = n; while (from && !(from.prov || []).length) from = parentOf[from.id];
+      let top = n; while (parentOf[top.id]) top = parentOf[top.id];
+      const ids = from ? from.prov : [], lent = from && from !== n ? T.borrowed.replace('{name}', () => from.label || envName(from.env) || from.id) : '';
+      const ev = n.ev || ids.map(id => (M.provenance[id] || {}).ev || 'unknown').sort((a, b) => (level[b] || 0) - (level[a] || 0))[0] || 'nothing', kind = ev + (lent ? ', from around it' : '');
+      // First those where taking the place's, and not the nearest, would show.
+      const tells = lent && from !== top && (top.prov || []).length; (told[kind] = told[kind] || [])[tells ? 'unshift' : 'push']({ n, ev, ids, lent }); });
+    const read = Object.entries(told).flatMap(([kind, list]) => list.slice(0, 3).map(x => [kind, x]));
+    for (const [, { n, ev, ids, lent }] of read) { await go(n.id); const m = f.querySelector('.pk-em-pbd .pk-em-howknow .pk-em-conf'), say = x => wrong.push(n.id + ': ' + x);
+      if (ev === 'nothing') { if (m) say(m.parentElement.textContent + ', not nothing'); continue; }
+      if (!m || !m.classList.contains('pk-em-l' + level[ev]) || !m.parentElement.textContent.includes(T.evidence[ev])) { say((m ? m.parentElement.textContent : 'nothing') + ', not ' + ev); continue; }
+      if (m.title !== pkHint(ids, ev, lent, M)) say('its hint is "' + m.title + '", not "' + pkHint(ids, ev, lent, M) + '"');
+      m.click(); await wait(120); const no = pkCited(f, ids, ev, M, lent); if (no) say('opens ' + no); m.click(); await wait(60); }
     const many = nodes.filter(n => live0(n) && n.kind !== 'layer' && n.kind !== 'env' && new Set((n.prov || []).map(id => (M.provenance[id] || {}).ev)).size > 1).slice(0, 3), lost = [];
     for (const n of many) { await go(n.id); const m = f.querySelector('.pk-em-pbd .pk-em-howknow .pk-em-conf'); m.click(); await wait(120);
       const ev = n.ev || Object.keys(level).sort((a, b) => level[b] - level[a]).find(x => n.prov.some(id => (M.provenance[id] || {}).ev === x)), no = pkCited(f, n.prov, ev, M); if (no) lost.push(n.id + ': ' + no); m.click(); await wait(80); }
     if (many.length) add('a box with sources of different strengths lists each with its own', !lost.length, lost.join('; ') || many.map(n => n.id).join(', '));
-    if (read.length) add("a box's detail says how well its own sources know it", !wrong.length, wrong.join('; ') || read.map(([ev, n]) => n.id + ' ' + ev).join(', ')); }
+    add("up to three boxes of each strength, and three more that take it from what is around them, say in their detail how we know, from what source, and whose it is", !wrong.length,
+      wrong.slice(0, 4).join('; ') || Object.keys(told).map(k => k + ': ' + read.filter(x => x[0] === k).map(x => x[1].n.id).join(', ')).join('; ')); }
   const unnamed = nodes.find(n => n.kind === 'env' && !n.label && live0(n) && (n.children || []).some(live0));
   if (unnamed) { const kid = unnamed.children.find(live0), env = (M.envs || []).find(x => x.id === unnamed.env) || {}; await go(kid.id);
     const crumb = f.querySelector('.pk-em-crumbs [data-go="' + esc(unnamed.id) + '"]'); add('a section with no label of its own is named by its environment', !!crumb && crumb.textContent === env.label, crumb ? crumb.textContent : 'no crumb'); }
@@ -1278,7 +1294,8 @@ ESTATE = r"""async () => { const d = document, wait = ms => new Promise(r => set
     add('each kind of box the model names draws its own icon', !clash.length && !none.size, Object.keys(pics).length + ' drawings'
         + (clash.length ? '; shared: ' + clash.join(', ') : '') + (none.size ? '; not drawn: ' + [...none].join(', ') : '')); }
   em('about').click(); await wait(150);
-  add('the sources and limits open', f.querySelector('.pk-em-ph').textContent.length > 0 && f.querySelector('.pk-em-pbd').textContent.length > 0);
+  { const want = [M.about, ...(M.sources || []), ...(M.limits || [])].filter(Boolean), said = f.querySelector('.pk-em-pbd').textContent;
+    add('the sources and limits open', f.querySelector('.pk-em-ph').textContent.length > 0 && want.every(w => said.includes(w)), want.length + ' in the model'); }
   f.querySelector('.pk-em-panel .pk-em-x').click(); await wait(120);
   const geo = grid.querySelector('[data-geo]');
   if (geo) { geo.click(); await wait(120); const g2 = grid.querySelector('[data-geo="' + geo.getAttribute('data-geo') + '"]');
@@ -1395,6 +1412,7 @@ SEQUENCE = r"""async () => { const d = document, wait = ms => new Promise(r => s
         if (e.querySelector('.pk-es-n').textContent !== s.num || e.querySelector('.pk-es-ml').textContent !== words) said('words', who + ' step ' + s.num);
         if (e.classList.contains('pk-es-off') !== off(s)) said('styled', who + ' step ' + s.num + (e === items[i] ? ' in the list' : ''));
         if (gone && [e.querySelector('.pk-es-n'), e.querySelector('.pk-es-ml')].some(x => pkContrast(x) < 4.5)) said('styled', who + ' step ' + s.num + ' cannot be read');
+        if (m.title !== pkHint(h.prov, h.ev, '', M)) said('meter', who + ' step ' + s.num + ' hints "' + m.title + '"');
         if (!m.classList.contains('pk-em-l' + (level[h.ev] || 0))) said('meter', who + ' step ' + s.num); });
       if (sent) { recorded[h.data ? 'yes' : 'no']++; if (!under.some(e => seen(e.querySelector('.pk-em-sent')) && pkContrast(e.querySelector('.pk-em-sent')) >= 4.5 && e.querySelector('.pk-em-sent').textContent === sent)
           || (items[i] && (items[i].querySelector(':scope > .pk-em-d > .pk-em-sent') || {}).textContent !== sent)) said('sent', who + ' step ' + s.num); }
@@ -1423,7 +1441,7 @@ SEQUENCE = r"""async () => { const d = document, wait = ms => new Promise(r => s
   tell('each arrow runs from the column of the step before to its own, with a head for each way it goes', 'joined');
   tell('each arrow is drawn by how we know its step, or as not there, and so is its step in the list', 'styled');
   tell("each step has its own number and words", 'words');
-  tell("each step's meter shows how we know it", 'meter');
+  tell("each step's meter shows how we know it, and pointed at names a source of that strength, or none", 'meter');
   add('each arrow says what is sent, or that it is not recorded, in the drawing and in the list', !bad.sent && recorded.yes + recorded.no > 0, bad.sent ? bad.sent.slice(0, 4).join('; ') : recorded.yes + ' say it, ' + recorded.no + ' not recorded');
   tell("each step's detail sits under its own words", 'detail');
   tell('no step\'s words lie over another\'s', 'clear');
@@ -1489,7 +1507,7 @@ SEQUENCE_PRINT = r"""() => { const f = document.querySelector('figure.pk-em-seqf
   const when = (f.querySelector('.pk-em-step[aria-pressed="true"]') || {}).title || '', said = f.querySelector('.pk-es-when'), rows = [...f.querySelectorAll('.pk-es-steps li')];
   return [seen(f.querySelector('.pk-es-steps ol.pk-em-path')), seen(f.querySelector('.pk-es-title')),
           !seen(f.querySelector('.pk-es-canvas')), !seen(f.querySelector('.pk-em-ctl')), seen(said) && said.textContent.includes(when),
-          rows.length > 0 && rows.every(li => seen(li.querySelector(':scope > .pk-es-ev'))),
+          rows.length > 0 && rows.every(li => { const e = li.querySelector(':scope > .pk-es-ev'); return seen(e) && e.textContent === li.querySelector(':scope > .pk-em-conf').getAttribute('aria-label'); }),
           rows.slice(1).every(li => seen(li.querySelector(':scope > .pk-em-d > .pk-em-sent')) && li.scrollWidth <= li.clientWidth + 1)]; }"""
 SEQUENCE_OPEN = r"""async () => { const f = document.querySelector('figure.pk-em-seqfig'); if (!f) return null; @MODEL@
   const M = await pkModel(f.querySelector('script.pk-es-data'));

@@ -921,7 +921,7 @@ def test_prepare_makes_every_id_unique():
     assert [b["id"] for b in _boxes_of(three) if b["id"].startswith("x")] == ["x", "x~2", "x~3"]
 
 
-def test_prepare_turns_integrations_into_flows_with_one_source_entry_each():
+def test_prepare_turns_integrations_into_flows_that_cite_their_source():
     from pagekit.estatemap import DEFAULT_TEXT
     pm = kit.prepare_estate(_estate())
     feed = next(f for f in pm["flows"] if f["id"] == "int:feed")
@@ -931,9 +931,35 @@ def test_prepare_turns_integrations_into_flows_with_one_source_entry_each():
     assert [h.get("data") for h in feed["hops"]] == [None, "stock levels", "stock levels"], "every hop after the first carries what it moves"
     assert not any("detail" in h for h in feed["hops"]), "and its detail does not say it again"
     assert "stock levels" in feed["summary"]
-    back = next(f for f in pm["flows"] if f["id"] == "int:back")
-    assert feed["hops"][0]["prov"] == back["hops"][0]["prov"] == ["int-source-1"], "one entry per distinct source"
+    assert feed["hops"][0]["prov"] == ["int-source-1"]
     assert pm["provenance"]["int-source-1"] == {"title": "Interface list", "ev": "records", "when": "2030-01"}
+
+
+def _cited_at(*given):
+    """What a model says of one written-out source, by integration: each given
+    the integration's ``ev`` and the source's own."""
+    model = _estate(integrations=[
+        {"id": f"i{n}", "from": {"node": "shop"}, "to": {"node": "vm"}, "data": "x", **({"ev": ev} if ev else {}),
+         "source": {"title": "Cable list", "date": "2030-01", **({"ev": own} if own else {})}} for n, (ev, own) in enumerate(given)])
+    pm = kit.prepare_estate(model)
+    said = [line for line in kit.estate_report(model)["warnings"] if "Cable list" in line]
+    return [(f["ev"], [pm["provenance"][p]["ev"] for p in f["hops"][0]["prov"]]) for f in pm["flows"] if f.get("integ")], said
+
+
+def test_a_source_written_out_has_its_own_strength_or_its_citer_s_and_never_another_citer_s():
+    each, said = _cited_at(("measured", None), ("records", None), ("inferred", None), ("records", None))
+    assert each == [("measured", ["measured"]), ("records", ["records"]), ("inferred", ["inferred"]), ("records", ["records"])]
+    assert said == ["source Cable list · 2030-01: cited as measured and as records and as inferred, so it is listed at each: "
+                    "give it an ev of its own"]
+    each, said = _cited_at(("measured", "records"), ("records", "records"), (None, "records"))
+    assert each == [("measured", ["records"]), ("records", ["records"]), ("records", ["records"])], "none of its own: its source's"
+    assert said == []
+    assert _cited_at(("records", None), ("records", None))[1] == [], "one strength: nothing to say"
+    pm = kit.prepare_estate(_estate(supported_by={"shop": [
+        {"name": "Desk", "kind": "us", "source": {"title": "Cable list", "ev": "inferred"}}]}))
+    by = pm["support_answers"][next(b for b in _boxes_of(pm) if b["id"] == "shop")["sup"]][0]
+    assert by["ev"] == "inferred" and pm["provenance"][by["prov"][0]]["ev"] == "inferred", "a supporter's source too"
+    assert "integration feed, its source: evidence 'sure' is not one of measured" in _asks(integrations__0__source__ev="sure")[1]
 
 
 def test_a_per_place_box_inside_an_environment_goes_to_that_environment_in_each_place():
@@ -1274,7 +1300,9 @@ def test_a_sequence_page_carries_the_flows_and_only_the_boxes_their_steps_name()
     assert [f["id"] for f in data["flows"]] == ["order", "int:feed", "int:back"]
     assert set(data["boxes"]) == {"shop", "srv", "vm", "shop-api", "west/agent"}
     assert data["boxes"]["vm"] == {"label": "Guest", "in": ["now", "mid"], "place": "East room"}, "its own states within its parent's"
-    assert set(data["provenance"]) == {"p1", "int-source-1"}
+    assert "p1" in data["provenance"] and "p2" not in data["provenance"]
+    assert sorted((p["title"], p.get("ev", "unknown")) for k, p in data["provenance"].items() if k != "p1") == [
+        ("Interface list", "records"), ("Interface list", "unknown")], "one list, cited as records and with no strength given"
     assert [c["what"] for c in data["changes"]] == ["Shop moved"]
     assert "places" not in data and "software" not in data and "who_runs" not in data
     assert "sub" not in data["boxes"]["shop"] and "lede" not in data, "nothing the page never shows of a box or the map"
@@ -1601,7 +1629,7 @@ def test_a_box_has_its_own_support_and_passes_none_of_it_down():
 
 
 def test_the_script_passes_no_support_down_and_colours_by_the_first_tier():
-    got = _in_node(["emOwner", "emSupport", "emRunClass"], """(function () {
+    got = _in_node(["emOwner", "emSupport", "emRunClass", "emRunWord"], """(function () {
         var E = { byId: { a: { id: "a", run: { by: "us" } }, b: { id: "b", sup: "x" }, c: { id: "c" }, d: { id: "d", sup: "unknown" } },
                   parent: { b: "a", c: "b", d: "b" }, answers: { x: [{ name: "P", kind: "supplier" }, { name: "Q", kind: "maker" }] } };
         return ["b", "c", "d"].map(function (id) { var n = E.byId[id], cls = [];
@@ -1685,6 +1713,50 @@ def test_a_key_that_is_a_word_of_the_script_s_own_is_only_a_key():
     got = _in_node(["emDict", "emOf"], "['constructor', '__proto__', 'a'].map(function (k) { "
                                        "return [emDict({ a: 1 })[k] === undefined, emOf({ a: 1 }, k) === undefined]; })")
     assert got == [[True, True], [True, True], [False, False]]
+
+
+#: The parts of kit.js an evidence meter is made of, with the button it makes given back as what is said of it.
+_METER = ["EM_EVIDENCE", "emOf", "emEv", "emLevel", "emWord", "emEvWord", "emDayNum", "emDay", "emMeter"]
+
+
+def _hints(prov, asked):
+    """The hint of a meter for each (strength, sources cited, words on whose they are)."""
+    words = {"evidence": {"measured": "seen", "records": "in papers", "unknown": "not known"}, "months": "Jan Feb", "howWeKnow": "How"}
+    return _in_node(_METER, f"""(function () {{ globalThis.emBars = function () {{ return []; }};
+        globalThis.emBtn = function (cls, a) {{ return a.title; }};
+        var E = {{ T: {json.dumps(words)}, prov: {json.dumps(prov)}, meters: [] }};
+        return {json.dumps(asked)}.map(function (q) {{ return emMeter(E, q[0], q[1], "b", "", q[2]); }}); }})()""")
+
+
+def test_a_meter_s_hint_names_a_source_only_of_the_strength_it_shows():
+    prov = {"scan": {"title": "A scan", "ev": "measured", "when": "2030-02"}, "scan-2": {"title": "A later scan", "ev": "measured"},
+            "plan": {"title": "A plan", "ev": "records"}, "note": {"title": "A note"}}
+    assert _hints(prov, [["measured", ["plan", "scan", "scan-2"], None], ["records", ["scan", "plan"], None]]) == [
+        "seen · Feb 2030 · A scan", "in papers · A plan"], "the first of that strength"
+    assert _hints(prov, [["measured", ["plan"], None], ["records", ["scan"], None], ["measured", [], None]]) == [
+        "seen", "in papers", "seen"], "none of it: the word alone"
+    assert _hints(prov, [["unknown", ["note"], "recorded for Rack"]]) == ["not known · A note · recorded for Rack"]
+
+
+def test_a_box_with_no_source_takes_the_nearest_around_it_and_is_told_whose_it_is():
+    tree = """{ byId: { p: { id: "p", prov: ["plan"] }, c: { id: "c", prov: ["scan"] }, n: { id: "n" }, w: { id: "w" },
+                  o: { id: "o", prov: ["note"] }, x: { id: "x", prov: [] } },
+        parent: { c: "p", n: "c", w: "n", o: "c", x: "p" } }"""
+    got = _in_node(["emProvFor"], f"""(function () {{ var E = {tree}; return ["w", "c", "o", "x", "p"].map(function (id) {{
+        var s = emProvFor(E, E.byId[id]); return [s.ids, s.from && s.from.id]; }}); }})()""")
+    assert got == [[["scan"], "c"], [["scan"], None], [["note"], None], [["plan"], "p"], [["plan"], None]]
+
+
+def test_a_source_that_does_not_say_its_strength_is_not_known_and_can_still_be_opened():
+    ask = """[["a"], ["a", "b"], ["b", "c"], []].map(function (ids) {
+        return emBestEvidence({ prov: { a: {}, b: { ev: "inferred" }, c: { ev: "odd" } } }, ids); })"""
+    assert _in_node(["EM_EVIDENCE", "emOf", "emEv", "emLevel", "emBestEvidence"], ask) == ["unknown", "inferred", "inferred", None]
+
+
+def test_only_a_known_word_for_who_runs_or_supports_a_box_reaches_a_class_name():
+    ask = """["us", "maker", "none", "them", "x y", "", undefined].map(function (by) { var cls = [];
+        emRunClass({ byId: {}, parent: {}, answers: {} }, { id: "b", run: { by: by } }, cls); return cls.join(); })"""
+    assert _in_node(["emOwner", "emSupport", "emRunClass", "emRunWord"], ask) == ["pk-em-run-us", "pk-em-run-maker", "pk-em-run-none", "", "", "", ""]
 
 
 def _in_node(names, code):

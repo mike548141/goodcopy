@@ -83,6 +83,8 @@ DEFAULT_TEXT: dict[str, Any] = {
                         "records": "Taken from documents: designs, contracts, registers.",
                         "inferred": "Worked out from other facts; it needs confirming.",
                         "unknown": "No source is recorded for this."},
+    "unratedSource": "A source is recorded, but not how well it knows this.",
+    "borrowed": "recorded for {name}, which it sits in",
     "layers": "Layers", "layersLabel": "Fold or open a layer",
     "environments": "Environments", "envsLabel": "Fold or open an environment",
     "foundCount": "{n} found.", "foundNone": "Nothing found at this point in time.", "foundElsewhere": "Found at: {states}.",
@@ -112,7 +114,8 @@ DEFAULT_TEXT: dict[str, Any] = {
     "months": "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec",
     "seqOpen": "Show it as a sequence", "seqTitle": "Flows and integrations, step by step",
     "seqSteps": "The steps, in order", "seqList": "The steps as a list", "seqPick": "Choose a flow or integration",
-    "seqHint": "Each column is a box the flow passes through, and each arrow is a step, drawn by how we know it, with what is sent written under it.",
+    "seqHint": "Each column is a box the flow passes through, and each arrow is a step, with what is sent written under it. "
+               "The line shows how we know the step; what is sent comes from the sources its meter lists.",
     "seqHintMap": "Select a column or a step to see it on the estate map.",
     "toMap": "Back to the estate map", "toMapFlow": "Show it on the estate map",
     "toMapBox": "Show this on the estate map", "onMap": "on the map",
@@ -297,7 +300,11 @@ def prepare_estate(model: Mapping[str, Any], *, src_prov: SrcProv | None = None)
        integration's ``data`` as what is sent to it unless its via or end has a
        ``data`` of its own, the last hop carries the how and when as its
        detail, and each distinct source is a provenance entry its hops cite,
-       after any ``prov`` of their own. ``direction`` (one way unless it says ``"both"`` or
+       after any ``prov`` of their own. A source written out this way has the
+       strength it gives (``ev``), else that of the integration or supporter
+       citing it; cited at two strengths it is two entries, so neither citer's
+       label is the other's. An integration with no ``ev`` takes its source's.
+       ``direction`` (one way unless it says ``"both"`` or
        ``"unknown"``) is kept on the flow, and a direction other than one way
        or an order not known is said in the flow's summary. An end or a via
        may carry its own ``ev``; without one it takes the integration's. With ``order: "unknown"`` each via hop is
@@ -515,11 +522,13 @@ def _prepare(model: Mapping[str, Any], src_prov: SrcProv | None) -> tuple[dict[s
     skipped: list[dict[str, Any]] = []
 
     def cite(src: Mapping[str, Any], ev: Any) -> list[str]:
-        """A source written out where it is used, as one provenance entry
-        however often it is written: its id, in a list, or none."""
+        """A source written out where it is used, as one provenance entry for
+        each strength it is cited at, however often it is written: its id, in
+        a list, or none."""
         if not src.get("title"):
             return []
-        key = (src.get("title"), src.get("date"), src.get("link"))
+        ev = src.get("ev") or ev
+        key = (src.get("title"), src.get("date"), src.get("link"), ev or "unknown")
         if key not in sources:
             n = len(sources) + 1
             while f"int-source-{n}" in provenance:
@@ -550,7 +559,7 @@ def _prepare(model: Mapping[str, Any], src_prov: SrcProv | None) -> tuple[dict[s
                 out_of["planned"] = True
             skipped.append(out_of)
             continue
-        ev = integ.get("ev") or "unknown"
+        ev = integ.get("ev") or (integ.get("source") or {}).get("ev") or "unknown"
         pids = cite(integ.get("source") or {}, ev)
 
         def hop(at: Mapping[str, Any], label: Any, data: Any = None, detail: Any = None, ev: str = ev, pids: list[str] = pids) -> dict[str, Any]:

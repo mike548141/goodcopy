@@ -55,8 +55,8 @@ KEYS: dict[str, set[str]] = {
                     "direction", "order"},
     "integration end": {"node", "name", "data", "detail", "ev", "prov"},
     "integration via": {"node", "name", "data", "ev", "prov"},
-    "integration source": {"title", "date", "link"},
-    "supporter's source": {"title", "date", "link"},
+    "integration source": {"title", "date", "link", "ev"},
+    "supporter's source": {"title", "date", "link", "ev"},
 }
 
 
@@ -124,6 +124,10 @@ class _Reader:
         self.places = {str(p.get("id")) for p in model.get("places") or []}
         self.answers = model.get("support_answers") or {}
         self.given: set[str] = set()
+        #: Each source written out where it is used, by what names it: the
+        #: strengths it is cited at, and whether every citer gives it its own.
+        self.cited: dict[tuple[str, ...], set[str]] = {}
+        self.unrated: set[tuple[str, ...]] = set()
 
     def keys(self, kind: str, thing: Any) -> None:
         if isinstance(thing, Mapping):
@@ -142,6 +146,17 @@ class _Reader:
         if isinstance(thing, Mapping) and isinstance(thing.get("data"), (Mapping, list, tuple)):
             self.errors.append(f"{what}: what is sent must be words: {thing['data']!r}")
 
+    def source(self, kind: str, what: str, src: Any, ev: Any) -> None:
+        """A source written out where it is used; ``ev`` is its citer's."""
+        self.keys(kind, src)
+        if not isinstance(src, Mapping) or not src.get("title"):
+            return
+        self.word(f"{what}, its source", src.get("ev"), EVIDENCE, "evidence")
+        key = tuple(str(src.get(k) or "") for k in ("title", "date", "link"))
+        self.cited.setdefault(key, set()).add(str(src.get("ev") or ev or "unknown"))
+        if not src.get("ev"):
+            self.unrated.add(key)
+
     # ── who supports a thing ──
     def support(self, what: str, value: Any, named: bool = False) -> None:
         """One answer: a word, the name of an answer, or supporters in tier order."""
@@ -159,7 +174,7 @@ class _Reader:
                 self.errors.append(f"{what}: a supporter has no name")
                 continue
             self.keys("supporter", s)
-            self.keys("supporter's source", s.get("source"))
+            self.source("supporter's source", f"{what}, {s['name']}", s.get("source"), s.get("ev"))
             self.word(f"{what}, {s['name']}", s.get("ev"), EVIDENCE, "evidence")
             self.word(f"{what}, {s['name']}", s.get("kind") or "not given", SUPPORT_KINDS, "kind")
         for tier in _twice(s["tier"] for s in value if isinstance(s, Mapping) and s.get("tier")):
@@ -309,7 +324,7 @@ class _Reader:
             self.when(what, i.get("in_states"))
             self.word(what, i.get("direction"), DIRECTIONS, "direction")
             self.word(what, i.get("order"), ORDERS, "order")
-            self.keys("integration source", i.get("source"))
+            self.source("integration source", what, i.get("source"), i.get("ev"))
             self.keys("integration end", i.get("from"))
             self.keys("integration end", i.get("to"))
             for part in (i, i.get("from"), i.get("to"), *(v for v in i.get("via") or [] if isinstance(v, Mapping))):
@@ -339,6 +354,11 @@ def written(model: Mapping[str, Any]) -> tuple[list[str], list[str]]:
     r.flows()
     r.sources()
     r.supports()
+    for src, strengths in r.cited.items():
+        if len(strengths) > 1 and src in r.unrated:
+            named = [e for e in EVIDENCE if e in strengths] + sorted(strengths - set(EVIDENCE))
+            r.warnings.append(f"source {' · '.join(x for x in src[:2] if x)}: cited as {' and as '.join(named)}, so it is listed at each: "
+                              "give it an ev of its own")
     for (kind, key), n in sorted(r.unread.items()):
         a_kind = f"{'an' if kind[0] in 'aeiou' else 'a'} {kind}"
         r.warnings.append(f"the map does not read {key!r} on {a_kind} ({n} {'carries' if n == 1 else 'carry'} it)")

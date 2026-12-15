@@ -301,7 +301,8 @@ to add a feature, are in `docs/optional-features.md`.
   software with its support dates and what they mean, how we know (a three-bar
   meter opening where the fact came from: the strength shown is the one the
   model states, or else that of the strongest source, and where there are
-  several each source is listed with its own), who runs it, its changes and the
+  several each source is listed with its own; pointed at, the meter names a
+  source of the strength it shows, or none where none cited has it), who runs it, its changes and the
   same thing drawn elsewhere (`alt`). The address keeps the point in time,
   flow and open box (`#s=…&f=…&n=…`) for the first estate map on a page.
   `estatemap_page(model)` makes a page of one map, opening it to fill the
@@ -409,7 +410,7 @@ A key starting with an underscore is yours and is never read or reported.
 | `role`, `fate`, `facts`, `chg` | What it does; what happens to it; a list of `[name, value]`; what changes, by point in time |
 | `about`, `url`, `urlText`, `kindLabel` | A product's description and page; the small line over its name in its detail |
 | `sw` | Ids in `software` |
-| `prov`, `src`, `ev` | Ids in `provenance`; names of sources, which `src_prov` turns into such ids; the strength of evidence for the box |
+| `prov`, `src`, `ev` | Ids in `provenance`; names of sources, which `src_prov` turns into such ids; the strength of evidence for the box. How a box with none of these is told is under *How we know*, below |
 | `supported_by` | Who supports this box, below |
 | `open_q` | Questions still to confirm, in its detail and in the lists |
 | `alt`, `view` | The same thing drawn elsewhere, by id; `physical` or `logical` words the link each way |
@@ -487,7 +488,7 @@ a label and sorts nothing.
 | `kind` | `us`, `supplier` or `maker` |
 | `tier` | Its label, such as "Tier 1"; left out where there are no tiers |
 | `ev` | The strength of evidence. Without it, the best of the sources cited; with none of those either, no meter is shown |
-| `prov`, `source` | Ids in `provenance`; or the source written out, as an integration's is (`title`, `date`, `link`) |
+| `prov`, `source` | Ids in `provenance`; or the source written out, as an integration's is (`title`, `date`, `link`, `ev`) |
 
 A box's detail lists its supporters; the "Who runs it" overlay names the
 first and is coloured by its kind, in place of who runs the box; and the lists
@@ -502,7 +503,7 @@ overlay's button apart from the detail's line (`text.whoRuns`).
 `hops`; a hop has `node` (a box id), `label`, `data` (what is sent to it),
 `detail`, `seen` (how the step was observed), `ev`, `prov` and `sub` (hops
 inside it). An integration has `id`, `label`, `data`, `how`, `when`, `note`,
-`ev`, `source` (`title`, `date`, `link`), `in_states`, `planned`, `from` and
+`ev`, `source` (`title`, `date`, `link`, `ev`), `in_states`, `planned`, `from` and
 `to` (each `node`, `name`, `ev`, `prov`; `data` and `detail` on `to`) and
 `via`, a list of box ids or of `{"node", "name", "data", "ev", "prov"}`.
 It is drawn as a flow from its `from` end through each `via` to its `to` end;
@@ -524,8 +525,23 @@ step, so cite the source of its `data` there as well.
 |---|---|
 | `direction` | `one` (without it), `both`, or `unknown` |
 | `order` | `given` (without it), or `unknown`: what lies between the ends is passed through at no known step |
-| `ev` | `measured`, `records`, `inferred` or `unknown`. A step with none takes its integration's, else the best of the `prov` it cites, else `unknown` |
+| `ev` | `measured`, `records`, `inferred` or `unknown`. A flow's step with none takes the best of the `prov` it cites, else `unknown`. An integration's step with none takes the integration's, and an integration with none its `source`'s, else `unknown` |
 | `prov` | Ids in `provenance`. On an end or a `via`, sources of its own, listed before the integration's `source` |
+
+**How we know.** The strength a meter shows is the `ev` of the box, step or
+supporter it is on, or, without one, that of the strongest source cited. A
+source in `provenance` has its own `ev`, and one with none is listed as not
+known. A source written out where it is used (an integration's or a supporter's
+`source`) has the `ev` written in it, or else that of the integration or
+supporter citing it. The same source cited at two strengths is listed at each,
+and `estate_report` says so: give it its own `ev` (a register is a document,
+however sure a tool made you of one line in it).
+
+A box with no `prov` of its own takes that of the nearest thing around it that
+has some, and its strength too unless the box gives its own `ev`. Its meter then says whose source it is:
+"recorded for Rack 2, which it sits in" (`text.borrowed`). So give a container
+the source that covers what is inside it, and give a box the outer one's source
+does not cover a source, or an `ev`, of its own.
 
 An integration with an end that names no box cannot be drawn. Both pages list
 it under "Integrations not drawn" with the names of its ends, and so does the
@@ -547,6 +563,7 @@ entry. `estate_report` gives both as lists (`errors`, `warnings`, `software`):
 | A hop, via, `who_runs` or `supported_by` entry naming no box; `prov` with no entry | An `alt`, `zone`, `envTag`, grouping, change, geography or host naming what is not there |
 | A threshold that is not a date; a number that is not one; `data` on a step given as a list or a table | A word for `ev`, `by`, `kind`, `direction` or `order` that is not in these tables |
 | Support naming no answer; an answer with no supporter; a supporter with no name | A tier named twice in one answer; an answer no box gives |
+| | A source written out with no `ev` of its own and cited at more than one strength |
 | | The steps with no `data` recorded, in one line; `data` on the hop a path starts at, which is not shown |
 
 `prepare_estate(model, src_prov=…)` gives the model as the page draws it.

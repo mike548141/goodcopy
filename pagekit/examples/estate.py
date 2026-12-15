@@ -38,6 +38,10 @@ SERVICES = {
     "catering": ("Catering orders", "Food and drink on board"),
 }
 
+#: The register most of them come from. A document, whatever a tool or a guess
+#: says of the integration that cites it.
+REGISTER = {"title": "Interface register", "date": "2029-12-01", "ev": "records"}
+
 #: Everything that talks to something else: each service's app and its
 #: workbook with the booking API, the timetable, monitoring and the rest, as
 #: an invented interface register would list them.
@@ -47,12 +51,12 @@ MANY = [{"id": f"i-{pid}-{k}", "label": f"{SERVICES[pid][0]} to {end.replace('-'
          "to": {"node": end, "name": end.replace("-", " ").capitalize()},
          "via": ["fw-1"] if k % 3 == 0 else [], "data": "Records each day", "how": "File" if k % 2 else "Web API",
          "when": "Daily", "ev": ("records", "measured", "inferred")[k % 3],
-         "source": {"title": "Interface register", "date": "2029-12-01"}}
+         "source": REGISTER}
         for pid in SERVICES for k, end in enumerate(_ENDS)]
 MANY += [{"id": f"o-{pid}-{k}", "label": f"{end.replace('-', ' ').capitalize()} to {SERVICES[pid][0].lower()}",
           "from": {"node": end, "name": end.replace("-", " ").capitalize()},
           "to": {"node": f"{pid}-app", "name": SERVICES[pid][0]}, "data": "Changes as they happen", "how": "Web API",
-          "ev": "records", "source": {"title": "Interface register", "date": "2029-12-01"}}
+          "ev": "records", "source": REGISTER}
          for pid in SERVICES for k, end in enumerate(_ENDS[:3])]
 
 #: A long account of what one step moves, as a careful register writes it.
@@ -128,6 +132,7 @@ MODEL: dict = {
                  box("u-charts", "Chart supplier", "Updates each month", "people")]),
          ]}},
         {"id": "wharf", "label": "Wharf server room", "sub": "Main room, beside the terminal", "short": "Beside the terminal", "icon": "site",
+         "prov": ["p-design"],   # what a box here cites when nothing nearer around it does
          "zones": [{"id": "rack-a", "label": "Rack A"}, {"id": "rack-b", "label": "Rack B"}],
          "ground": [box("wharf-access", "Door access control", "Card readers on both doors", "id", sw=["access-fw"])],
          "layers": {
@@ -152,7 +157,7 @@ MODEL: dict = {
                              open_q=["Whether the nightly copy is tested by a restore."]),
                          box("vm-app", "Application server", "Booking API", "vm", sw=["linux", "java"]),
                      ]),
-                     box("k8s", "Container cluster", "Three nodes", "cluster", zone="rack-b", sw=["k8s"], children=[
+                     box("k8s", "Container cluster", "Three nodes", "cluster", zone="rack-b", sw=["k8s"], prov=["p-scan"], children=[
                          box(f"ns-{ns}", f"Namespace {ns}", what, "ns", children=[
                              box(f"ns-{ns}/{w}", w, "Two copies running", "container") for w in work])
                          for ns, what, work in (("booking", "Booking services", ("api", "worker", "cache")),
@@ -322,21 +327,21 @@ MODEL: dict = {
         {"id": "fares", "label": "Fares to ticketing", "from": {"node": "timetable", "name": "Timetable app"},
          "to": {"node": "ticket-app", "name": "Ticketing", "data": "The fares ticketing sells, and the sailings they are for"},
          "via": [{"node": "fw-1", "ev": "measured", "prov": ["p-scan"]}], "data": "Sailings and fares", "how": "Web API",
-         "when": "Hourly", "ev": "records", "source": {"title": "Interface register", "date": "2029-12-01"}},
+         "when": "Hourly", "ev": "records", "source": REGISTER},
         {"id": "alerts", "label": "Booking alerts to monitoring", "from": {"node": "booking-api", "name": "Booking API"},
          "to": {"node": "monitoring", "name": "Monitoring"}, "data": "Errors and timings", "how": "Agent", "ev": "measured",
-         "source": {"title": "Interface register", "date": "2029-12-01"}},
+         "source": REGISTER},
         {"id": "chart-files", "label": "Chart files, and orders for them", "from": {"node": "u-charts", "name": "Chart supplier", "ev": "records"},
          "to": {"node": "charts-app", "name": "Chart updates"}, "via": [{"node": "fw-1", "ev": "measured"}, {"node": "core-sw", "ev": "inferred"}],
          "direction": "both", "order": "unknown", "data": "Charts in, orders out", "how": "File transfer", "ev": "records",
-         "source": {"title": "Interface register", "date": "2029-12-01"}},
+         "source": REGISTER},
         {"id": "manuals", "label": "Manuals to the crew's tablets", "from": {"node": "timetable"}, "via": ["file-server"],
          "to": {"node": "u-crew", "name": "Crew"}, "data": "Manuals for each vessel", "ev": "records"},
         {"id": "island-sync", "label": "Check-in counts and the timetable", "from": {"node": "checkin"}, "to": {"node": "timetable"},
          "direction": "unknown", "planned": True, "in_states": ["move", "after"], "note": "Named in a plan with nothing more said."},
         {"id": "harbour-times", "label": "Sailing times to the harbour office", "from": {"node": "timetable", "name": "Timetable app"},
          "to": {"name": "Harbour office"}, "data": "Sailings", "how": "Email", "when": "Daily", "ev": "records",
-         "source": {"title": "Interface register", "date": "2029-12-01"}},
+         "source": REGISTER},
     ],
     "sources": ["Network scan, February 2030", "Booking system design, November 2029", "Interface register, December 2029"],
     "limits": ["The scan reached the wharf room only; the depot room is from records.",
