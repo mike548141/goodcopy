@@ -1308,6 +1308,28 @@ ESTATE = r"""async () => { const d = document, wait = ms => new Promise(r => set
         && ![...grid.querySelectorAll('.pk-em-place')].some(e => inGeo.has(e.getAttribute('data-id'))));
     grid.querySelector('[data-geoall]').click(); await wait(120); }
   return out; }"""
+# Whether a drawn line is painted over the words it crosses: up to 20 flows,
+# then every integration, each as the drawing opens for it. A line takes no
+# pointer, so for the look it is given one, and what is uppermost at a point
+# it shares with a word says which of the two is over the other. A count on a
+# line is no line, and is not looked at, nor are the labels down the side,
+# which stay put over the lines as the drawing scrolls.
+ESTATE_LINES = r"""async () => { const f = document.querySelector('figure.pk-estate:not(.pk-em-seqfig)'), grid = f && f.querySelector('.pk-em-grid'), wait = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+  const flow = f && f.querySelector('[data-em="flow"]'), wires = f && f.querySelector('[data-em="integ"]'), tally = { lines: 0, words: 0 }, over = []; if (!flow) return null;
+  const look = async () => { await wait(); const drawn = [...grid.querySelectorAll('.pk-em-flowlayer path.pk-em-fl')], lines = drawn.filter(line => !line.classList.contains('pk-em-halo')), words = [];
+    drawn.forEach(line => { line.style.pointerEvents = 'stroke'; }); tally.lines += lines.length;
+    const texts = document.createTreeWalker(grid, NodeFilter.SHOW_TEXT);
+    while (texts.nextNode()) { const word = texts.currentNode, holder = word.parentElement; if (!word.data.trim() || holder.closest('svg, .pk-em-stepdot, .pk-em-rowlab, .pk-em-glab') || !holder.getClientRects().length) continue;
+      const range = document.createRange(); range.selectNodeContents(word); words.push([holder, range]); }
+    const met = new Set(); for (const line of lines) { const points = []; for (let along = 4; along < line.getTotalLength() - 4; along += 4) points.push(line.getPointAtLength(along));
+      for (const [holder, range] of words) { if (met.has(range)) continue; const shift = line.ownerSVGElement.getBoundingClientRect(), boxes = [...range.getClientRects()];
+        const spot = points.find(at => boxes.some(box => at.x + shift.left > box.left && at.x + shift.left < box.right && at.y + shift.top > box.top && at.y + shift.top < box.bottom)); if (!spot) continue;
+        met.add(range); tally.words++; holder.scrollIntoView({ block: 'center', inline: 'center' }); const now = line.ownerSVGElement.getBoundingClientRect(), top = document.elementFromPoint(spot.x + now.left, spot.y + now.top);
+        if (top && top.closest('.pk-em-flowlayer')) over.push(range.toString().slice(0, 30)); } } };
+  const pick = async value => { flow.value = value; flow.dispatchEvent(new Event('change', { bubbles: true })); await wait(); };
+  for (const value of [...flow.options].map(option => option.value).filter(Boolean).slice(0, 20)) { await pick(value); await look(); } await pick('');
+  if (wires) { f.querySelector('[data-em="openall"]').click(); await wait(); wires.click(); await look(); wires.click(); f.querySelector('[data-em="foldall"]').click(); await wait(); }
+  return tally.lines ? [!over.length, over.length ? over.length + ' of ' + tally.words + ' words: ' + over.slice(0, 4).join('; ') : tally.words + ' words crossed by ' + tally.lines + ' lines'] : null; }"""
 ESTATE_PRINT = r"""() => { const f = document.querySelector('figure.pk-estate:not(.pk-em-seqfig)'); if (!f) return null;
   const seen = e => !!e && e.getClientRects().length > 0 && e.getBoundingClientRect().height > 0;
   return [seen(f.querySelector('.pk-em-list')), !seen(f.querySelector('.pk-em-app'))]; }"""
@@ -1382,6 +1404,9 @@ def estate_checks(pg, frame, mode: str) -> list:
     if not out:
         return []
     if mode == "direct" and (pg.viewport_size or {}).get("width", 1440) > 640:
+        lines = frame.evaluate(ESTATE_LINES)
+        if lines:
+            out.append(["no line of a flow or an integration is painted over a word it crosses", *lines])
         pg.emulate_media(media="print")
         s = frame.evaluate(ESTATE_PRINT)
         pg.emulate_media(media="screen")

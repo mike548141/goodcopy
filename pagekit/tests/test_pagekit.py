@@ -1277,6 +1277,28 @@ def test_paper_shows_what_is_inside_a_box_only_where_the_drawing_has_it_open():
         "a place's layers always; a grouped box where its group is open")
 
 
+def test_a_drawn_line_runs_under_the_words_it_crosses_and_its_count_over_them():
+    css = (ROOT / "src/pagekit/kit.css").read_text(encoding="utf-8")
+    order = {name: int(re.search(re.escape(name) + r" \{[^}]*z-index: (\d+)", css).group(1))
+             for name in (".pk-em-flowlayer", ".pk-em-integlayer", ".pk-em-integlayer.pk-em-counts", ".pk-em-stepdot", ".pk-em-rowlab")}
+    raised = re.search(r"\.pk-em-lined :is\(([^)]*)\) \{ position: relative; z-index: (\d+);", css)
+    assert raised and {".pk-em-nh", ".pk-em-sh", ".pk-em-host", ".pk-em-geo"} <= set(raised.group(1).split(", "))
+    rimmed = re.search(r"\.pk-em-lined :is\(([^)]*)\) \{\s*text-shadow: 2px", css)
+    assert rimmed and set(rimmed.group(1).split(", ")) < set(raised.group(1).split(", ")), "whatever has a rim is over the line"
+    words = int(raised.group(2))
+    assert max(order[".pk-em-flowlayer"], order[".pk-em-integlayer"]) < words < order[".pk-em-rowlab"], "over the lines, under the fixed labels"
+    assert min(order[".pk-em-integlayer.pk-em-counts"], order[".pk-em-stepdot"]) >= words
+    stub = """(function () { var lined = [], drawn; function emUnmark() {} function emLegendDim() {} function emMarkPath() {}
+        function emOverlay() { drawn = true; } function emDrawWires(E) { drawn = drawn || E.v.wires; } var EM_FLOW_VIEWS = {};
+        [["f", false], [null, true], [null, false]].forEach(function (want) { drawn = false;
+          emShowFlowNow({ v: { flow: want[0], wires: want[1] }, flows: { f: {} }, grid: { querySelector: function () { return drawn ? {} : null; },
+            classList: { toggle: function (name, on) { if (name === "pk-em-lined") lined.push(on); } } } }); });
+        EMIT; return lined; })()"""
+    js = (ROOT / "src/pagekit/kit.js").read_text(encoding="utf-8")
+    show = re.search(r"^function emShowFlowNow\b.*?^\}\n", js, re.S | re.M)
+    assert show and _in_node([], stub.replace("EMIT;", show.group(0))) == [True, True, False], "a flow, the integrations, neither"
+
+
 def _grouped(**spec):
     apps = [{"id": "a", "label": "Alpha"}, {"id": "b", "label": "Beta", "minor": True},
             {"id": "c", "label": "Gamma"}, {"id": "d", "label": "Delta", "minor": True}]

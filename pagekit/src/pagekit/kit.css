@@ -649,6 +649,13 @@ html.pk-em-fill, html.pk-em-fill body { overflow: hidden; }
 /* flows and integrations, drawn over the grid */
 .pk-em-flowlayer { position: absolute; left: 0; top: 0; z-index: 5; overflow: visible; pointer-events: none; }
 .pk-em-integlayer { z-index: 4; }
+.pk-em-integlayer.pk-em-counts { z-index: 6; }
+/* A line runs under the words it crosses, never over them, and a rim round
+   each letter keeps the line off it, as on a printed map. */
+.pk-em-lined :is(.pk-em-nh, .pk-em-ph2, .pk-em-sh, .pk-em-bandh, .pk-em-geo, .pk-em-host, .pk-em-zlab, .pk-em-empty, .pk-em-runby) { position: relative; z-index: 6; }
+.pk-em-lined :is(.pk-em-nh, .pk-em-ph2, .pk-em-sh, .pk-em-zlab, .pk-em-empty, .pk-em-runby) {
+  text-shadow: 2px 0 var(--em-bg), -2px 0 var(--em-bg), 0 2px var(--em-bg), 0 -2px var(--em-bg), 1.4px 1.4px var(--em-bg), -1.4px 1.4px var(--em-bg), 1.4px -1.4px var(--em-bg), -1.4px -1.4px var(--em-bg); }
+.pk-em-lined :is(.pk-em-tag:not(.pk-em-t-env), .pk-em-cnt, .pk-em-info) { text-shadow: none; }   /* these have a ground of their own */
 .pk-em-fl { fill: none; stroke: var(--em-brand); stroke-width: 2.6; stroke-linecap: round; }
 .pk-em-fl.pk-em-halo { stroke: var(--em-bg); stroke-width: 7; }
 .pk-em-fl.records { stroke-dasharray: 9 5; }

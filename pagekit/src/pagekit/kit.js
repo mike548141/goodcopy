@@ -2998,9 +2998,10 @@ function emDrawWires(E) {
     emStroke(svg, w.d, "pk-em-integ " + pair.ev, width);
     if (pair.count > 1) counts.push(emMk("@text", "pk-em-integn", { x: w.x + 6, y: w.y, text: "×" + pair.count }));
   });
-  emAdd(svg, counts);   /* last, so no line crosses one */
   svg.setAttribute("data-lines", String(pairs.length));
   E.grid.appendChild(svg);
+  /* Over the lines and the words: the drawing says a count nowhere else. */
+  if (counts.length) E.grid.appendChild(emAdd(emLayer(E, "pk-em-integlayer pk-em-counts"), counts));
   var say = emWord(E, "integCount").replace("{n}", total - away - folded).replace("{m}", total);
   if (folded) say += " " + emWord(E, "integFolded").replace("{n}", folded);
   if (away) say += " " + emWord(E, "integAway").replace("{n}", away);
@@ -3061,6 +3062,7 @@ function emShowFlowNow(E) {
   emLegendDim(E, "flow", !!f);
   if (f) (EM_FLOW_VIEWS[E.v.view] || emOverlay)(E, f, emMarkPath(E, f));
   emDrawWires(E);
+  E.grid.classList.toggle("pk-em-lined", !!E.grid.querySelector(":scope > .pk-em-flowlayer"));
 }
 function emPickFlow(E, id) {
   var v = E.v;

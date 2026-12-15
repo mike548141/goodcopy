@@ -291,3 +291,5 @@
   box is counted in its place, and the list's heading says how to print more.
   The eighty counts boxes alone; it had counted places, layers and sections too.
   A smaller map prints whole, as does any from a phone or with scripting off.
+- In the estate map the line of a flow or an integration runs under the words
+  it crosses, where it and the pale band beside it were painted over them.
