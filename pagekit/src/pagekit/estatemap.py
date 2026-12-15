@@ -12,9 +12,9 @@ and how long that is supported, and how we know.
 
 `estatemap()` returns a ``<figure class="pk-estate">`` for a page's content:
 the model for the page's script (JSON, compressed: see `estate_data`), and
-every box as nested lists, which is what shows with scripting off and on
-paper. `estatemap_page()` returns a whole page that opens with the diagram
-filling the window.
+every box as nested lists, which is what shows with scripting off, and on
+paper to the depth the diagram had open. `estatemap_page()` returns a whole
+page that opens with the diagram filling the window.
 `estatemap_sequence()` and `estatemap_sequence_page()` draw the same model's
 flows and integrations one at a time as a sequence (a column per box on the
 path, an arrow per step), on a page of their own linked both ways with the
@@ -109,6 +109,8 @@ DEFAULT_TEXT: dict[str, Any] = {
     "backTo": "Back to", "close": "Close", "detailFor": "Detail for", "openBox": "Open", "foldBox": "Fold",
     "fillWindow": "Fill the window", "leaveWindow": "Back to the page",
     "hideControls": "Hide controls", "showControls": "Show controls",
+    "paperDepth": "The boxes in the diagram, place by place, to the depth it had open. Open a layer or a box there to print what is inside it.",
+    "paperInside": "{n} inside, not printed",
     "listHint": "Every box in the diagram, place by place.", "inStates": "Exists at",
     "listInStates": "A box exists at the same points in time as the one it sits in, unless it says otherwise.",
     "months": "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec",
@@ -339,9 +341,10 @@ def prepare_estate(model: Mapping[str, Any], *, src_prov: SrcProv | None = None)
     ``text`` and ``thresholds`` are filled from `DEFAULT_TEXT` and
     `DEFAULT_THRESHOLDS`. The result is marked prepared, so preparing it
     again changes nothing, except that a ``src_prov`` given then is applied.
-    Only a model with no point in time is refused here, but it keeps what `estate_report` finds in the
-    model as written, so drawing it, or checking it, refuses the same faults:
-    to mend one, change the model and prepare it again."""
+    Only a model with no point in time is refused here, but it keeps what
+    `estate_report` finds in the model as written, so drawing it, or checking
+    it, refuses the same faults: to mend one, change the model and prepare it
+    again."""
     return _prepare(model, src_prov)
 
 
@@ -826,8 +829,9 @@ def _date(d: Any, months: list[str]) -> str:
     return " ".join([*([str(int(parts[2]))] if len(parts) == 3 else []), months[int(parts[1]) - 1], parts[0]])
 
 
-#: A map of no more boxes than this opens its lists; a larger one folds them
-#: to its places and layers.
+#: A map of no more boxes than this opens its lists, and prints them whole; a
+#: larger one folds them to its places and layers, and prints them to the
+#: depth the diagram had open (emPaperCut in kit.js).
 LIST_OPEN = 80
 #: An answer to who supports a box that more boxes than this give is written
 #: once in the lists, and named at each box.
@@ -835,9 +839,15 @@ SUPPORT_OFTEN = 10
 
 
 def _fold(head: str, body: str, is_open: bool) -> str:
-    """``body`` folded under ``head``; paper prints it open, as the page's
-    own print rules open every fold."""
+    """``body`` folded under ``head``; the page's own print rules open every
+    fold on paper."""
     return f'<details{" open" if is_open else ""}><summary>{head}</summary>{body}</details>'
+
+
+def _is_long(pm: Mapping[str, Any]) -> bool:
+    """Whether the places hold more boxes than `LIST_OPEN`: what is inside
+    them, not counting the layers and sections it is set out in."""
+    return sum(1 for p in pm["places"] for b in _boxes(p) if b.get("kind") not in ("place", "layer", "env")) > LIST_OPEN
 
 
 def _read_first(pm: Mapping[str, Any]) -> str:
@@ -947,13 +957,16 @@ def _outline(pm: dict, seq_href: str | None = None) -> str:
     nested lists, place by place; every flow's steps; and the integrations not
     drawn: what a reader has with scripting off, on a phone and on paper. With
     ``seq_href`` each flow links to its sequence on that page. A map of more
-    than `LIST_OPEN` boxes folds each place, each of its layers and the flows.
+    than `LIST_OPEN` boxes folds each place, each of its layers and the flows,
+    and its figure is marked as long: paper then leaves out what is inside
+    whatever the diagram has shut, where a diagram shows.
 
     A box's points in time are written only where they differ from those of
     the box it sits in (a box exists only where its parent does, so the rest
     would repeat its parent's line), and a note under the list's heading
     says so whenever one is left out. The diagram's script reads the model,
-    never these lists."""
+    never these lists; for paper it finds each box in them by its place (the
+    only id they carry) and its order, which is the model's."""
     t = pm["text"]
     months = str(t.get("months") or DEFAULT_TEXT["months"]).split()
     states = {s["id"]: s.get("short") or s.get("label") or s["id"] for s in pm["states"]}
@@ -1008,7 +1021,7 @@ def _outline(pm: dict, seq_href: str | None = None) -> str:
         return (f'<li><strong>{_e(head)}</strong>{tags(n)}{sub}{line(n, up)}{asks(n)}'
                 + (f"<ul>{kids}</ul>" if kids else "") + "</li>")
 
-    small = sum(1 for p in pm["places"] for _ in _boxes(p)) <= LIST_OPEN
+    small = not _is_long(pm)
     order = [pid for g in pm["geos"] for pid in g.get("places") or []]
     places = sorted(pm["places"], key=lambda p: order.index(p["id"]) if p["id"] in order else len(order))
     geo_of = {pid: g.get("label") for g in reversed(pm["geos"]) for pid in g.get("places") or []}
@@ -1019,9 +1032,10 @@ def _outline(pm: dict, seq_href: str | None = None) -> str:
         head = (f'<strong>{_e(p.get("label") or p["id"])}</strong>{tags(p)}'
                 + (f' <span class="pk-em-lsub">{_e(where)}</span>' if where else ""))
         rest = line(p, None) + asks(p)
+        at = f'<li data-em-place="{_e(p["id"])}">'
         if not kids:
-            return f"<li>{head}{rest}</li>"
-        return "<li>" + _fold(head, f'{rest}<ul class="pk-em-llayers">{kids}</ul>', small) + "</li>"
+            return f"{at}{head}{rest}</li>"
+        return at + _fold(head, f'{rest}<ul class="pk-em-llayers">{kids}</ul>', small) + "</li>"
     flows = ""
     if pm["flows"]:
         items = []
@@ -1093,7 +1107,7 @@ def estatemap(model: Mapping[str, Any], *, src_prov: SrcProv | None = None, iden
            + (f' <span>{_e(pm["lede"])}</span>' if pm.get("lede") else "")
            + (f' <span class="pk-em-asof">{_e(pm["asof"])}</span>' if pm.get("asof") else "") + "</figcaption>")
     data = _data_block(_DATA_CLASS["map"], {**pm, "_prepared": True})
-    attrs = ((' data-pk-fill="on"' if fill else "") + (f' data-em-seq="{_e(seq)}"' if seq else "")
+    attrs = ((' data-pk-fill="on"' if fill else "") + (" data-em-long" if _is_long(pm) else "") + (f' data-em-seq="{_e(seq)}"' if seq else "")
              + (f' data-em-fail="{_e(t["cannotOpen"])}"' if t.get("cannotOpen") else ""))
     label = _e(pm.get("title") or t["aboutTitle"])
     return (f'<figure class="pk-estate" id="{_e(ident)}" aria-label="{label}" data-pk-copy="off" '

@@ -446,6 +446,7 @@ button.pk-inpane { font: inherit; color: var(--pk-accent); background: none; bor
 .pk-em-lnote { margin: 0 0 .3rem; }
 .pk-em-lmeta { display: block; }
 .pk-em-list .pk-em-lloose { list-style-type: "–  "; }   /* passed through in no known order: no number */
+.pk-em-list .pk-em-lpaper { display: none; }   /* what paper leaves out of a long list, said on paper only */
 .pk-em-list details > :not(summary) { margin-left: .4rem; }
 .pk-em-list summary { cursor: pointer; padding: .15rem 0; }
 .pk-em-lplaces, .pk-em-list .pk-em-llayers { list-style: none; padding-left: 0; }
@@ -758,6 +759,8 @@ html.pk-em-fill, html.pk-em-fill body { overflow: hidden; }
 @media print {
   .pk-estate.pk-em-on > .pk-em-app { display: none !important; }
   .pk-estate.pk-em-on > .pk-em-cap, .pk-estate.pk-em-on > .pk-em-list, .pk-estate.pk-em-wait > .pk-em-list { display: block !important; }
+  .pk-em-list .pk-em-lpaper { display: block; }
+  .pk-em-list .pk-em-lcut { display: none !important; }
   .pk-em-filled { position: static !important; }
   html.pk-em-fill, html.pk-em-fill body { overflow: visible !important; }
 }

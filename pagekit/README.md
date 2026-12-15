@@ -55,7 +55,9 @@ enough where it does not. `contrast_failures(tokens(brand))` must be empty.
 
 Written for a laptop or desktop screen of 13" or more; a phone or tablet
 gets a working fallback. Every feature is an enhancement: with scripting off,
-or on paper, the page shows everything.
+or on paper, the page shows everything. Two figures print what the reader had
+chosen instead, each set out below: an estate map of more than eighty boxes,
+and a page of sequences.
 
 **A page carries only the features it uses.** Every page carries the core:
 the panel with its search and contents, parts, links that land, light and
@@ -310,7 +312,12 @@ to add a feature, are in `docs/optional-features.md`.
   the content's width with the same control. With scripting off, on paper,
   or on a phone, every box and flow shows as nested lists under the figure,
   after what the map says of itself, its limits and its sources; past eighty
-  boxes the lists fold to the places, their layers and the flows.
+  boxes the lists fold to the places, their layers and the flows, and paper
+  prints them to the depth the diagram had open: what is inside a shut layer
+  or box is counted there (`text.paperInside`) and left out, and the list's
+  heading says so (`text.paperDepth`; empty for none). The flows always print
+  whole. From a phone, or with scripting off, all of it prints. A place, a
+  layer or a section is not counted as a box, here or in the eighty.
   A box in those lists gives its points in time only where they differ from
   those of the box it sits in, and a note under the lists' heading says so
   (`text.listInStates`; empty for none), which keeps a large estate's page
@@ -573,9 +580,10 @@ entry. `estate_report` gives both as lists (`errors`, `warnings`, `software`):
 | | The steps with no `data` recorded, in one line; `data` on the hop a path starts at, which is not shown |
 
 `prepare_estate(model, src_prov=…)` gives the model as the page draws it. It
-refuses only a model with no point in time, and keeps what was found in the model as written: a
-prepared model is refused, and reported on, for the same faults when it is
-checked or drawn. To mend one, change the model and prepare it again.
+refuses only a model with no point in time, and keeps what was found in the
+model as written: a prepared model is refused, and reported on, for the same
+faults when it is checked or drawn. To mend one, change the model and prepare
+it again.
 
 ## Where it has to work (measured November 2026)
 

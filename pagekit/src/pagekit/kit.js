@@ -4,7 +4,8 @@
  * <tbody>, headings, <details>, <section class="pk-part">), so a page gets
  * them by including this script, whatever produced its markup. Every feature
  * is an enhancement: with scripting off, or on paper, the page shows
- * everything.
+ * everything (two figures print what the reader had chosen instead: a long
+ * estate map, and a page of sequences).
  *
  * Built to run inside the locked-down frames that SharePoint, OneDrive and
  * Teams preview a file in: no storage, no history writes, no pop-ups, no
@@ -3576,6 +3577,50 @@ function emClick(E, e) {
   E.v.open[id] = !emShowsInside(E, n);
   emDraw(E);
 }
+/* ── paper: a long map's lists, to the depth the diagram had open ── */
+/* Whether what sits directly in a box, layer or place shows its own list on
+ * paper: where the drawing has it open. A place's layers always show; a box
+ * a grouping has gathered shows where its group is open too. */
+function emPaperOpen(E, n, held) {
+  for (var g = E.byId[E.parent[held.id]]; g && g !== n; g = E.byId[E.parent[g.id]]) if (!emShowsInside(E, g)) return false;
+  if (n.kind === "place") return !held.ground || emGroundOpen(E, n);
+  return n.kind === "layer" || n.kind === "env" ? emOpen(E, n) || !!(E.v.query && n.holds) : emShowsInside(E, n);
+}
+function emListed(n) { return n.listed || emKids(n); }
+function emHowMany(n) { return emListed(n).reduce(function (c, k) { return c + emHowMany(k); }, n.kind === "layer" || n.kind === "env" ? 0 : 1); }
+/* Takes out of the printed list what is inside anything shut, and says how
+ * many boxes that is. The list holds the model's boxes in the model's order;
+ * where the two do not match, all of it prints. */
+function emPaperWalk(E, n, item) {
+  var ul = item.querySelector(":scope > ul, :scope > details > ul"), kids = emListed(n), cut = 0;
+  if (!ul || ul.children.length !== kids.length) return 0;
+  var inside = kids.reduce(function (c, kid, i) {
+    if (emPaperOpen(E, n, kid)) return c + emPaperWalk(E, kid, ul.children[i]);
+    ul.children[i].classList.add("pk-em-lcut");
+    cut += emHowMany(kid);
+    return c;
+  }, 0);
+  if (cut) ul.parentNode.insertBefore(emMk("span", "pk-em-lmeta pk-em-lpaper", { text: emWord(E, "paperInside").replace("{n}", cut) }), ul);
+  return cut + inside;
+}
+/* A phone's styles hide the diagram, so it has no depth to print to: there
+ * the list prints whole, as it does with scripting off. */
+function emPaperCut(E) {
+  emPaperWhole(E);
+  var list = E.fig.hasAttribute("data-em-long") && E.fig.querySelector(".pk-em-list"), places = list && list.querySelector(".pk-em-lplaces"), cut = 0;
+  if (!places || getComputedStyle(E.fig.querySelector(".pk-em-app")).display === "none") return;
+  each(places.children, function (item) { var p = E.places[item.getAttribute("data-em-place")]; if (p) cut += emPaperWalk(E, p, item); });
+  if (!cut) return;
+  var head = places.previousElementSibling;   /* the list's heading, which says every box is there */
+  while (head && !head.classList.contains("pk-em-lhead")) head = head.previousElementSibling;
+  if (!head) return;
+  head.classList.add("pk-em-lcut");
+  if (emWord(E, "paperDepth")) list.insertBefore(emMk("p", "pk-em-lhead pk-em-lpaper", { text: emWord(E, "paperDepth") }), head);
+}
+function emPaperWhole(E) {
+  each(E.fig.querySelectorAll(".pk-em-list .pk-em-lpaper"), function (x) { x.parentNode.removeChild(x); });
+  each(E.fig.querySelectorAll(".pk-em-list .pk-em-lcut"), function (x) { x.classList.remove("pk-em-lcut"); });
+}
 function emKey(E, e) {
   if (e.key !== "Escape") return;
   if (!E.pop.hidden) { emPopClose(E); e.stopPropagation(); return; }
@@ -3954,6 +3999,8 @@ function initEstates() {
   });
 }
 on("built", initEstates);
+on("print", function () { estates.forEach(emPaperCut); });
+on("unprint", function () { estates.forEach(emPaperWhole); });
 /* pk:end estate-map */
 
 /* ── wiring ─────────────────────────────────────────────────────────────── */

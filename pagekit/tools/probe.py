@@ -1313,6 +1313,39 @@ ESTATE_PRINT = r"""() => { const f = document.querySelector('figure.pk-estate:no
   return [seen(f.querySelector('.pk-em-list')), !seen(f.querySelector('.pk-em-app'))]; }"""
 
 
+# What a long map prints, against what its drawing has open. At the last point
+# in time, up to eight layers with a box that opens are opened, and the box in
+# every other one, so that layers and boxes, open and shut, are all read where
+# the map has them. The drawing's controls say what is open, and the model what
+# is inside.
+ESTATE_DEPTH_SET = r"""async () => { const f = document.querySelector('figure.pk-estate:not(.pk-em-seqfig)'), wait = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+  if (!f || !f.hasAttribute('data-em-long')) return false;
+  [...f.querySelectorAll('[data-em-state]')].pop().click(); f.querySelector('[data-em="foldall"]').click(); await wait(); let layers = 0;
+  for (const s of [...f.querySelectorAll('.pk-em-cell > .pk-em-sh')].map(x => x.getAttribute('data-fold'))) { const at = '[data-fold="' + CSS.escape(s) + '"]';
+    f.querySelector(at).click(); await wait(); const t = f.querySelector(at).closest('.pk-em-cell').querySelector('.pk-em-node > .pk-em-nh > .pk-em-tog[aria-expanded="false"]:not([disabled])');
+    if (t) { if (layers % 2 === 0) t.click(); await wait(); if (++layers > 7) break; } else { f.querySelector(at).click(); await wait(); } }
+  return true; }"""
+ESTATE_DEPTH = r"""async () => { const f = document.querySelector('figure.pk-estate:not(.pk-em-seqfig)'); @MODEL@
+  const M = await pkModel(f.querySelector('script.pk-em-data')), bad = [], n = { layers: [0, 0], boxes: [0, 0], unread: 0 }, seen = e => e.getClientRects().length > 0;
+  const many = k => (k.children || []).reduce((c, x) => c + many(x), k.kind === 'layer' || k.kind === 'env' ? 0 : 1), num = e => e ? +(e.textContent.match(/\d+/) || [0])[0] : 0;
+  const control = id => { const c = CSS.escape(id); return f.querySelector('[data-fold="' + c + '"]') || f.querySelector('[data-id="' + c + '"] > * > .pk-em-tog'); };
+  const read = (holder, li) => { const ul = li.querySelector(':scope > ul, :scope > details > ul'), kids = holder.children || []; if (!kids.length) return;
+    if (!ul || ul.children.length !== kids.length) { bad.push(holder.id + ': not the model\'s boxes'); return; }
+    const c = control(holder.id), place = holder.kind === 'place', open = place || (c && c.getAttribute('aria-expanded') === 'true'); if (!c && !place) { n.unread++; return; }
+    const told = x => !!x && x.getAttribute('aria-expanded') === 'true', mode = (f.querySelector('[data-em="mode"]') || {}).value, sets = ((holder.groupings || {})[mode] || {}).groups || [];
+    const grouped = k => { const g = sets.find(x => x.members.includes(k.id)); return !g || told(control(holder.id + '/' + mode + '/' + g.id)); };
+    const want = kids.map(k => place ? !k.ground || told(c) : open && grouped(k)), got = [...ul.children].map(seen);
+    if (want.join() !== got.join()) bad.push(holder.id + ': ' + got.filter(Boolean).length + ' of ' + got.length + ' printed, not ' + want.filter(Boolean).length);
+    const left = kids.reduce((s, k, i) => s + (want[i] ? 0 : many(k)), 0), said = ul.parentNode.querySelector(':scope > .pk-em-lpaper');
+    if (num(said) !== left || (said && !seen(said))) bad.push(holder.id + ': says ' + num(said) + ' left out, not ' + left);
+    if (!place) n[holder.kind === 'layer' || holder.kind === 'env' ? 'layers' : 'boxes'][open ? 0 : 1]++; kids.forEach((k, i) => { if (want[i]) read(k, ul.children[i]); }); };
+  const by = Object.fromEntries([...f.querySelectorAll('.pk-em-lplaces > li')].map(li => [li.getAttribute('data-em-place'), li]));
+  M.places.forEach(p => by[p.id] ? read(p, by[p.id]) : bad.push(p.id + ': not listed'));
+  const note = f.querySelector('.pk-em-list > .pk-em-lpaper'); if (!note || !seen(note) || note.textContent !== M.text.paperDepth) bad.push('does not say it is not the whole');
+  const heads = [...f.querySelectorAll('.pk-em-list > .pk-em-lhead:not(.pk-em-lpaper)')], whole = heads.filter(h => h.textContent === M.text.listHint);
+  if (whole.length !== 1 || whole.some(seen) || !heads.filter(h => !whole.includes(h)).every(seen)) bad.push('its heading still says every box is there, or another one is gone');
+  return [!bad.length && n.layers[0] + n.layers[1] > 0, bad.slice(0, 4).join('; ') || ['layers', 'boxes'].map(k => k + ': ' + n[k][0] + ' open, ' + n[k][1] + ' shut').join('; ') + '; ' + n.unread + ' not in the drawing now']; }"""
+ESTATE_DEPTH = ESTATE_DEPTH.replace("@MODEL@", MODEL)
 ESTATE = ESTATE.replace("@MODEL@", MODEL + "\n  " + STEPS)
 
 
@@ -1352,7 +1385,16 @@ def estate_checks(pg, frame, mode: str) -> list:
         pg.emulate_media(media="print")
         s = frame.evaluate(ESTATE_PRINT)
         pg.emulate_media(media="screen")
-        out.append(["on paper every box of the estate map prints as lists", all(s), str(s)])
+        out.append(["on paper the estate map prints as its lists", all(s), str(s)])
+        if frame.evaluate(ESTATE_DEPTH_SET):
+            frame.evaluate("() => { dispatchEvent(new Event('beforeprint')); }")
+            pg.emulate_media(media="print")
+            ok, said = frame.evaluate(ESTATE_DEPTH)
+            pg.emulate_media(media="screen")
+            frame.evaluate("() => { dispatchEvent(new Event('afterprint')); }")
+            left = frame.evaluate("() => document.querySelectorAll('.pk-em-lcut, .pk-em-lpaper').length")
+            out.append(["a long map prints to the depth the diagram has open, says how many boxes each shut one holds, and is whole again after",
+                        ok and not left, said + (f"; {left} marks left after" if left else "")])
     return out
 
 

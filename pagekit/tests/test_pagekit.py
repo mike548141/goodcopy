@@ -1251,6 +1251,32 @@ def test_the_lists_give_a_box_its_points_in_time_only_where_they_differ_from_the
     assert '<p class="pk-em-lnote">Unless it says, a box is there when its parent is.</p>' in worded
 
 
+def test_a_long_map_s_lists_are_marked_so_and_name_their_places_for_paper():
+    from pagekit.estatemap import LIST_OPEN
+    few, many = ([{"id": f"b{i}", "label": f"Box {i}"} for i in range(n)] for n in (LIST_OPEN, LIST_OPEN + 1))
+    for boxes, long in ((few, False), (many, True)):
+        model = _estate(places=[{"id": "east <1>", "layers": {"host": boxes}}, {"id": "west"}], flows=[], integrations=[], who_runs={})
+        fig = kit.estatemap(model)
+        assert (" data-em-long" in fig.split(">")[0]) == long, "places and layers are not boxes"
+        assert sorted(re.findall(r'data-em-place="([^"]*)"', fig)) == ["east &lt;1&gt;", "west"]
+
+
+def test_paper_shows_what_is_inside_a_box_only_where_the_drawing_has_it_open():
+    tree = """(function () { var n = { p: { id: "p", kind: "place" }, l: { id: "l", kind: "layer", layer: "shelf" }, g: { id: "g", made: true },
+        a: { id: "a" }, b: { id: "b" }, d: { id: "d", ground: true }, e: { id: "e", kind: "env", env: "live" } };
+        n.p.children = [n.l, n.d]; n.l.children = [n.g, n.b]; n.l.listed = [n.a, n.b]; n.g.children = [n.a];
+        n.a.children = [{ id: "a1" }, { id: "a2" }]; n.b.children = [n.e]; n.e.children = [{ id: "e1" }];
+        var E = { byId: n, parent: { l: "p", d: "p", g: "l", b: "l", a: "g", e: "b" }, v: { open: {}, rows: {}, envs: {}, query: "" } };"""
+    ask = tree + """ function say() { return [[n.p, n.l], [n.p, n.d], [n.l, n.a], [n.l, n.b], [n.b, n.e], [n.e, { id: "e1" }]].map(function (x) {
+            return emPaperOpen(E, x[0], x[1]) ? "o" : "-"; }).join(""); }
+        var out = [say()]; E.v.rows.shelf = true; out.push(say());
+        E.v.open = { g: true, p: true, b: true }; out.push(say()); E.v.envs.live = true; out.push(say());
+        return out.concat([emHowMany(n.a), emHowMany(n.l), emHowMany(n.p)]); })()"""
+    names = ["emKids", "emOpen", "emShowsInside", "emGroundOpen", "emGroundFound", "emPaperOpen", "emListed", "emHowMany"]
+    assert _in_node(names, ask) == ["o-----", "o--o--", "ooooo-", "oooooo", 3, 5, 7], (
+        "a place's layers always; a grouped box where its group is open")
+
+
 def _grouped(**spec):
     apps = [{"id": "a", "label": "Alpha"}, {"id": "b", "label": "Beta", "minor": True},
             {"id": "c", "label": "Gamma"}, {"id": "d", "label": "Delta", "minor": True}]

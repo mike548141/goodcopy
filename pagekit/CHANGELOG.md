@@ -280,9 +280,14 @@
 - `estate_report` names, in one line, the steps an integration passes through
   that say its own `data` because they give none.
 - A point in time whose id is a number (a year, in a model read from a file)
-  works as one in words does. Before, whatever existed only at some of them
-  was never drawn.
+  works as one in words does. Before, a box or an integration that existed
+  only at some of them was never drawn.
 - The page of sequences carries, of a change, only the ids of the boxes it
   shows.
 - `tools/probe.py`: the check that a box draws what is inside it says how many
   boxes it opened and how many it left shut.
+- An estate map of more than eighty boxes prints its lists to the depth the
+  diagram had open, where it printed every box: what is inside a shut layer or
+  box is counted in its place, and the list's heading says how to print more.
+  The eighty counts boxes alone; it had counted places, layers and sections too.
+  A smaller map prints whole, as does any from a phone or with scripting off.
