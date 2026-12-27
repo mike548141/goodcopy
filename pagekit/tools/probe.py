@@ -42,6 +42,12 @@ line between integrated boxes; every match a search finds. A figure that opens
 filling the window is put back in the page, by its own control, while the page
 beneath it is checked.
 
+The page of a report view (`pagekit.report_page`) has a script of its own and no
+kit, so it gets checks of its own, by real clicks and keys: the three parts, the
+tabs, a group of the inventory opened down to the evidence under a row, the
+filter, a requirement followed to its records, the picture's words inside their
+boxes, and paper.
+
 Needs Playwright (``python3 -m playwright``). On a machine whose browser
 cache is newer than the library, pass the engines' paths with
 ``--chromium`` / ``--webkit``.
@@ -1966,13 +1972,103 @@ def engines(p, chromium: str | None, webkit: str | None):
     yield "webkit", p.webkit.launch(executable_path=w) if w else p.webkit.launch()
 
 
+# ── the page of a report view ──
+# What the page says of itself, against the view it carries.
+REPORT_STATE = r"""() => { const d = document, P = JSON.parse(d.getElementById('report-data').textContent);
+  const seen = e => !!e && e.getClientRects().length > 0 && e.getBoundingClientRect().height > 0;
+  const boxes = [...d.querySelectorAll('.pic .box')].map(b => { const r = b.getBoundingClientRect(), words = []; let n = b.nextElementSibling;
+    while (n && n.tagName === 'text' && !n.classList.contains('bandlab')) { words.push(n); n = n.nextElementSibling; }
+    return !r.height || words.every(w => { const t = w.getBoundingClientRect(); return t.top >= r.top - 1 && t.bottom <= r.bottom + 1 && t.right <= r.right + 1; }); });
+  const text = d.body.innerText;
+  return {assets: P.rows.length, rows: d.querySelectorAll('#invtable tr.child').length, evidence: d.querySelectorAll('#invtable tr.evirow').length,
+    shown: ['executive', 'architect', 'engineer'].filter(k => seen(d.getElementById('stage-' + k))),
+    on: [...d.querySelectorAll('#stagenav [aria-selected="true"]')].map(b => b.id.replace('stagebtn-', '')),
+    panels: ['inventory', 'work', 'gaps'].filter(k => seen(d.getElementById('panel-' + k))), boxes: boxes.length, spilt: boxes.filter(x => !x).length,
+    holes: (text.match(/undefined|NaN|\[object|\{\w+\}|&(?:amp|lt|#x27);/g) || []).length,
+    open: [...d.querySelectorAll('#invtable tr.child')].filter(seen).length, filter: d.getElementById('q').value}; }"""
+
+
+def report_checks(pg, frame, mode: str) -> list:
+    out = []
+    pg.set_default_timeout(4000)
+
+    def add(name: str, ok, detail: object = "") -> None:
+        out.append([name, bool(ok), str(detail)[:160]])
+
+    def state() -> dict:
+        return frame.evaluate(REPORT_STATE)
+
+    s = state()
+    add("the report opens at its first part", s["shown"] == ["executive"] == s["on"], s["shown"])
+    add("every asset has a row and the evidence under it", s["rows"] == s["evidence"] == s["assets"] > 0, f"{s['rows']} rows, {s['evidence']} panels, {s['assets']} assets")
+    for part in ("architect", "engineer", "executive"):
+        frame.click(f"#stagebtn-{part}")
+        s = state()
+        add(f"a click shows the {part} part alone", s["shown"] == [part] == s["on"], s["shown"])
+        add(f"the {part} part has no hole in its words", not s["holes"], f"{s['holes']} found")
+        if part == "architect":
+            add("the words of the estate picture stay in their boxes", not s["spilt"], f"{s['spilt']} of {s['boxes']} boxes spilt")
+    frame.focus("#stagebtn-executive")
+    pg.keyboard.press("ArrowLeft")
+    add("an arrow key goes round to the last part", state()["shown"] == ["engineer"], state()["shown"])
+
+    tabs = frame.query_selector_all("#tabs button")
+    for tab in tabs:
+        tab.click()
+        want = tab.get_attribute("id").replace("tab-", "")
+        add(f"the {want} tab shows its panel alone", state()["panels"] == [want], state()["panels"])
+    if tabs:
+        tabs[0].click()
+    head = frame.query_selector("#invtable .grp .disc")
+    head.click()
+    s = state()
+    n = int(re.search(r"\((\d+) asset", head.inner_text())[1])
+    add("opening a group shows its assets", s["open"] == n and head.get_attribute("aria-expanded") == "true", f"{s['open']} of {n}")
+    more = frame.query_selector("#invtable tbody.open .evibtn")
+    panel = frame.query_selector("#" + more.get_attribute("aria-controls"))
+    more.click()
+    add("a row opens to its evidence", panel.is_visible() and panel.query_selector("h4") and len(panel.text_content()) > 40, panel.text_content()[:80])
+    head.click()
+    shut = state()["open"] == 0
+    head.click()
+    add("closing the group closes what was open in it", shut and state()["open"] == n and not panel.is_visible())
+
+    name = frame.evaluate("JSON.parse(document.getElementById('report-data').textContent).rows[0].name")
+    frame.fill("#q", name)
+    want = frame.evaluate("""q => JSON.parse(document.getElementById('report-data').textContent).rows
+      .filter(d => JSON.stringify(d).toLowerCase().includes(q.toLowerCase())).length""", name)
+    s = state()
+    add("the filter leaves only what matches", s["rows"] == want > 0, f"{s['rows']} of {want} for {name}")
+    frame.fill("#q", "")
+
+    frame.click("#stagebtn-architect")
+    for button in frame.query_selector_all("#stage-architect .disc"):
+        row = frame.query_selector("#" + button.get_attribute("aria-controls"))
+        if not row.query_selector(".drill"):
+            continue
+        button.click()
+        row.query_selector(".drill").click()
+        s = state()
+        add("a requirement leads to its own records", s["shown"] == ["engineer"] and s["filter"], s["filter"])
+        break
+    frame.fill("#q", "")
+    if mode == "direct":
+        frame.click("#stagebtn-executive")
+        pg.emulate_media(media="print")
+        s = state()
+        add("print shows every part and every asset", len(s["shown"]) == 3 and s["open"] == s["assets"], f"{s['shown']}, {s['open']} of {s['assets']}")
+        pg.emulate_media(media="screen")
+    return out
+
+
 def run(page_path: Path, shots: Path | None, chromium: str | None, webkit: str | None) -> list[dict]:
     html = page_path.read_text(encoding="utf-8")
     results = []
     with sync_playwright() as p:
         for name, browser in engines(p, chromium, webkit):
             ferrs: list[str] = []
-            fc = feature_checks(browser, html, ferrs)
+            is_report = 'id="report-data"' in html
+            fc = [] if is_report else feature_checks(browser, html, ferrs)
             if fc:
                 fc += drawing_rule_checks(browser, html, ferrs)
                 results.append({"engine": name, "version": browser.version, "width": 1440,
@@ -1998,6 +2094,15 @@ def run(page_path: Path, shots: Path | None, chromium: str | None, webkit: str |
                     pg.wait_for_timeout(500)
                     if shots:
                         pg.screenshot(path=str(shots / f"{page_path.stem}-{name}-{width}-{mode}.png"))
+                    if is_report:
+                        try:
+                            checks = report_checks(pg, frame, mode)
+                        except Exception as e:
+                            checks = [["the page of a report view", False, str(e).splitlines()[0][:160]]]
+                        results.append({"engine": name, "version": browser.version, "width": width,
+                                        "mode": mode, "errors": errors, "checks": checks})
+                        ctx.close()
+                        continue
                     try:
                         checks = fill_checks(pg, frame)
                     except Exception as e:

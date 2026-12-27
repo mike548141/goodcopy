@@ -29,6 +29,11 @@ that and what would draw with less than was written, ``support_band`` gives
 the mark a support date gets, ``estate_support`` who supports each box, and ``estate_data`` reads back the model a
 built page carries (compressed, for the page's script).
 
+``report_page(view)`` draws a report view, the file takestock writes for one
+observation of an IT estate, as a page in three parts: a summary, the
+architecture, and the inventory with the evidence under each row. ``report_chart``,
+``report_key`` and ``report_fold`` draw for a section of the caller's own on it.
+
 ``check(html)`` reports anything that would stop a page travelling as one
 file: an external script, style, font or picture, a missing or late character
 set, a missing language, text that is not in composed Unicode form (macrons
@@ -73,6 +78,13 @@ from .estatemap import prepare_estate as prepare_estate
 from .estatemap import support_band as support_band
 from .geomap import geomap as geomap
 from .geomap import land as land
+from .reportview import REPORT_SECTIONS as REPORT_SECTIONS
+from .reportview import REPORT_WORDS as REPORT_WORDS
+from .reportview import ReportViewError as ReportViewError
+from .reportview import report_chart as report_chart
+from .reportview import report_fold as report_fold
+from .reportview import report_key as report_key
+from .reportview import report_page as report_page
 
 HERE = Path(__file__).resolve().parent
 VERSION = "0.1.0"   # the package version; a test holds it to pyproject.toml

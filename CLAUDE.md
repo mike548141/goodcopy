@@ -127,9 +127,11 @@ time, long tables that open at their first rows, pinned table headings, links
 that land in closed sections, tabs within a section, identifiers and defined
 terms that explain themselves, copying a table or a diagram out, a link to any
 section, charts that draw when seen, maps of places, estate maps and their
-flows drawn as sequences, security markings and watermarks). It is
-standard-library Python plus one stylesheet and one script, inlined into every
-page, and a bundled coastline atlas (public-domain data) that maps are drawn
+flows drawn as sequences, security markings and watermarks). It also draws a
+report view, the JSON file takestock writes for one observation, as a page with
+a stylesheet and script of its own (`report_page`). It is
+standard-library Python plus one stylesheet and one script for the kit, inlined
+into every page, and a bundled coastline atlas (public-domain data) that maps are drawn
 from. `pagekit/README.md` is its reference. Keep it standard-library only:
 other pieces may depend on PageKit, never the other way round.
 
@@ -153,6 +155,7 @@ memory kept for this project.
   brought it.
 - **Examples are invented.** The sample page and the README's worked example are an invented
   trust's community garden season report;
+  the example report is an invented observatory's;
   tests use invented identifiers and reserved names (`example.test`,
   `example.org`). Never copy a real page, heading or table into a test.
 - **Measurements of hosting environments are welcome** (what a document

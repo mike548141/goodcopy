@@ -12,7 +12,9 @@ flow, and a short build script of your own does the rest (see
 goodcopy is several pieces in one repository. The first is
 [**PageKit**](pagekit/README.md), its own installable package: one
 self-contained, brandable HTML page per document, with reader features built
-in. More pieces join as they are written.
+in. PageKit also turns the report file that
+[takestock](https://github.com/mike548141/takestock) writes about an IT estate
+into a page. More pieces join as they are written.
 
 Licensed under the Apache License 2.0.
 

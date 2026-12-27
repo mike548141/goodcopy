@@ -293,3 +293,16 @@
   A smaller map prints whole, as does any from a phone or with scripting off.
 - In the estate map the line of a flow or an integration runs under the words
   it crosses, where it and the pale band beside it were painted over them.
+- **The page of a report view**: `report_page(view)` draws the JSON file that
+  takestock writes for one observation of an IT estate (`takestock-report-view`,
+  version 1) as one self-contained page: a summary, the architecture, and the
+  inventory with the evidence under each row. It refuses by name a format or
+  version it does not know, and a list or an object that is something else where
+  the page reads one. Every heading, sentence and longer label of its own can be
+  replaced (`REPORT_WORDS`), a caller can add sections (`REPORT_SECTIONS`), and
+  every value in the view is treated as text from outside. `report_chart`,
+  `report_key` and `report_fold` draw for those sections. Its data and script are
+  its own: it carries none of the kit's features.
+- `tools/probe.py` checks such a page by real clicks and keys: its parts and
+  tabs, a group opened down to the evidence, the filter, a requirement followed
+  to its records, the picture's words inside their boxes, and paper.

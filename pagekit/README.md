@@ -24,6 +24,7 @@ python3 -m pagekit apply PAGE.html -o OUT.html --lang en-NZ
 | New content | `pagekit.page(title, brand=…, parts=[…] or body=…)` | A whole page: masthead, title, parts, the one stylesheet, the features |
 | A page made another way | `pagekit.apply(html, "en-NZ")` | That page plus the features |
 | Several existing pages to join | `pagekit.compose(title, [{"html", "title"}, …], brand=…)` | One page, one part per page; each keeps its own styles, scoped to its part with CSS `@scope` |
+| A report view: what [takestock](https://github.com/mike548141/takestock) writes for one observation of an IT estate | `pagekit.report_page(view, brand=…)` | A page in three parts: a summary, the architecture, and the inventory with the evidence under each row (*The report page*, below) |
 | Any page | `pagekit.check(html)` / `python3 -m pagekit check PAGE…` | What would stop it travelling as one file: anything it loads or sends from outside itself in its markup (scripts, styles, fonts, pictures, embedded objects, a base address, a meta refresh, network hints, form actions, link pings). It does not read what a page's own script fetches |
 | Any page | `python3 tools/probe.py PAGE… [--shots DIR]` (needs Playwright) | Every feature exercised in Chromium and WebKit, four ways each (below), and a check that the page carries every feature it uses |
 | A page changed after it was built | `pagekit.refit(html)` | Its kit brought up to date with what the page now uses |
@@ -34,7 +35,8 @@ hosting route. `examples/small.py` builds `examples/small.html` on demand, a
 short page that uses only some features, and `examples/table_term.py` builds
 `examples/table_term.html`, a page whose first table holds a defined term;
 `examples/estate_table.py` builds a page whose estate map fills the window,
-with a table under it.
+with a table under it, and `examples/report.py` builds `examples/report.html`,
+a report page with something in every section.
 
 ## The brand
 
@@ -585,6 +587,58 @@ model as written: a prepared model is refused, and reported on, for the same
 faults when it is checked or drawn. To mend one, change the model and prepare
 it again.
 
+## The report page
+
+```python
+view = json.loads(Path("report-view.json").read_text())        # or give the path itself
+html = pagekit.report_page(view, brand=brand)
+```
+
+A **report view** is one JSON file holding everything a page says about one
+observation of an IT estate: the graded rows, the gaps, the staged report and
+the evidence. takestock writes it (`takestock view`) and sets out the format in
+its `docs/REPORT-VIEW.md`. PageKit imports nothing from takestock: it reads that
+shape. It refuses by name a `format` or `version` it does not know, a label the
+page needs and the view does not have, and a list or an object that is something
+else wherever the page reads one. Anything else may be missing, and what a field
+of text or a number holds is not checked: the page shows whatever is there.
+
+This page has its own stylesheet and script (`report.css`, `report.js`) and
+none of the reader features above. It needs its script: with scripting off it
+says so and shows no more. The page's file holds nearly all of the view, much of it
+never drawn, so read the view before the page goes anywhere the view should not.
+Left out are `format`, `version`, `markdown`, any top-level key the format does not
+name, and the two sentences of `observation.disposition_set` (`headline` and `note`)
+that say whether the decisions have changed since. The page does not show those,
+so say it yourself, in `sections`, where a reader needs to know.
+
+| Argument | What it does |
+|---|---|
+| `words` | Replaces any of the page's own headings, sentences and longer labels, by name. `pagekit.REPORT_WORDS` has them all, with the `{fields}` each can use; `{org}`, the organisation's name, works in every one. Short labels (*Channel*, *Hosts*, *Units of work*) are fixed. In the three parts, a heading or paragraph with nothing left in it is left off |
+| `brand` | The brand dict: name, `name_te_reo` or `name_alt`, logo, font and palette. Both schemes are worked out from the palette |
+| `bodies` | What each source named on the page is, as `{"name", "what"}`, listed at its foot |
+| `stamp` | Adds to, or replaces, what tells this copy from another at its foot. `{"grading": "…"}` names what graded the view, which the view does not say |
+| `sections` | HTML of your own, by the section it follows: `{"architect:findings": "<h2>…"}`. `pagekit.REPORT_SECTIONS` lists the places |
+| `track_colours` | `{track: (light, dark)}`, for tracks of your own. One without a colour is grey |
+| `rewrite` | Called on the text of each field that may carry Markdown, before it is read |
+| `lang` | The page's language, which also sets how numbers are written |
+
+For a section of your own, `report_chart(months, series, label=…, top=…)`
+draws lines by month in the page's style. A month with no value leaves a gap in
+its line. `report_key` is the chart's key and `report_fold`
+puts HTML behind a button (paper shows it). The page does not draw a block the
+view carries for its caller alone, such as `executive.programme`: write it as a
+section.
+
+**What is trusted.** The view is not: it holds names and notes collected from
+other machines. Every value is escaped as it goes into markup. The fields that
+may carry Markdown are made into HTML by a small renderer that lets through no
+markup but its own, and no link but http and https. The data sits in the page as
+JSON that is never run, with every `<` written as an escape, so no text in it can
+end the element it is in. A word may hold a short list of inline tags, and
+nothing else. `sections` are yours and are written as given, but for a paragraph or
+heading left empty, which is dropped: escape what you put in them.
+
 ## Where it has to work (measured November 2026)
 
 | Route | What happens | Covered by |
@@ -630,6 +684,11 @@ The probe uses Playwright's builds of both, not the installed browsers.
   screen. Test `details:not([open])` as well.
 - A probe check that reads whether something shows only when pointed at must
   move the mouse off the page first: an earlier check may have left it there.
+- In `report.js` a value goes into a template through `esc()` or `num()`. The only
+  ones that do not are the fields `reportview.HTML_FIELDS` names, the page's own
+  words, and the caller's sections. A test puts markup in every text and every
+  number of a view, runs the script in node, and fails if any of it comes out as a
+  tag.
 - An estate figure is built only after its model has been opened, which is
   asynchronous: a check waits until no figure is marked `pk-em-wait`, and
   reads the model the way the page does (gzip, then base64), never as JSON.
