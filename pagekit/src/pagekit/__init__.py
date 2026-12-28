@@ -38,6 +38,11 @@ observation of an IT estate, as a page in three parts: a summary, the
 architecture, and the inventory with the evidence under each row. ``report_chart``,
 ``report_key`` and ``report_fold`` draw for a section of the caller's own on it.
 
+Steps for a finished page: ``link_refs``, ``link_marked``, ``link_sources`` and
+``link_terms`` make identifiers, citations and terms explain themselves;
+``restyle`` puts today's base styles on a page ``page()`` made earlier; and
+``strip_comments`` takes out the notes its makers left in its source.
+
 ``check(html)`` reports anything that would stop a page travelling as one
 file: an external script, style, font or picture, a missing or late character
 set, a missing language, text that is not in composed Unicode form (macrons
@@ -92,6 +97,9 @@ from .estatemap import prepare_estate as prepare_estate
 from .estatemap import support_band as support_band
 from .geomap import geomap as geomap
 from .geomap import land as land
+from .markup import OWN_LINK, attributes, outline, pieces, stands_alone, strip_css_comments, surroundings, tag_name, with_attribute
+from .markup import VOID as _VOID_TAGS
+from .markup import strip_comments as strip_comments
 from .reportview import REPORT_SECTIONS as REPORT_SECTIONS
 from .reportview import REPORT_WORDS as REPORT_WORDS
 from .reportview import ReportViewError as ReportViewError
@@ -388,8 +396,6 @@ _LINK_OFF = ({"header", "nav", "button", "a", "figure"},
              {("data-pk-link", "off"), ("role", "dialog")})
 _BLOCK_OFF = (_COPY_OFF[0] | {"figure", "table", "header", "nav"}, _COPY_OFF[1] | {"pane", "toolbar"},
               _COPY_OFF[2] | {("role", "dialog")})
-_VOID_TAGS = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param",
-              "source", "track", "wbr"}
 _SCRIPT_TYPES = {"", "text/javascript", "module", "application/javascript", "application/ecmascript",
                  "text/ecmascript"}
 
@@ -614,7 +620,7 @@ def _fit(html: str, features: Iterable[str]) -> str:
     ``features`` and what they need. A page without the kit is unchanged."""
     css, js = assets(features)
     html = re.sub(r'(<style id="pagekit-css">\n).*?(</style>)',
-                  lambda m: m.group(1) + _strip_comments(css) + m.group(2), html, count=1, flags=re.S)
+                  lambda m: m.group(1) + strip_css_comments(css) + m.group(2), html, count=1, flags=re.S)
     return re.sub(r'(<script id="pagekit-js">\n).*?(</script>)',
                   lambda m: m.group(1) + js + m.group(2), html, count=1, flags=re.S)
 
@@ -623,11 +629,66 @@ def refit(html: str, features: Iterable[str] | str | None = None) -> str:
     """``html`` whose kit carries what the page now uses: for a page changed
     after it was built (content added, say). ``features`` also names any its
     markup does not show, as in `page`. A page without the kit is unchanged.
-    `link_refs`, `link_sources` and `link_terms` do this themselves."""
+    `link_refs`, `link_marked`, `link_sources` and `link_terms` do this
+    themselves, and `restyle` renews the base styles."""
     html = _set_named(html, features)
     if features_carried(html) is None:
         return html
     return _fit(html, features_needed(html))
+
+
+def _tokens_style(brand: dict | None) -> str:
+    return f'<style id="{TOKENS_ID}">\n{tokens_css(brand)}</style>\n'
+
+
+def _base_style() -> str:
+    return f'<style id="{BASE_ID}">\n{strip_css_comments(_read("base.css"))}</style>\n'
+
+
+def restyle(html: str, brand: dict | None = None) -> str:
+    """A page `page` made earlier, wearing the base styles as they are today.
+
+    `apply` renews the reader features on such a page and leaves the base
+    styles of the day it was built, so a page kept as a file falls behind:
+    ``apply(restyle(html))`` renews both. ``brand`` also gives it that brand's
+    colours; without one it keeps the colours it has, and is refused if today's
+    styles use a colour they lack. The styles go where the old ones were, or
+    ahead of the page's own if it has lost them, so the page's own still win.
+    The logo and names in the masthead are content, and stay. Idempotent; a
+    page `page` did not make is returned unchanged."""
+    read = list(pieces(html))
+    if not any(kind == "open" and tag_name(p) == "header" and "pk-masthead" in attributes(p).get("class", "").split()
+               for kind, p in read):
+        return html
+    colours, dropped = "", False
+    kept: list[tuple[str, str]] = []
+    place: int | None = None
+    for kind, p in read:
+        ident = attributes(p).get("id") if kind == "raw" and tag_name(p) == "style" else None
+        if ident in (TOKENS_ID, BASE_ID):
+            place = len(kept) if place is None else place
+            colours = colours or (p + "\n" if ident == TOKENS_ID else "")
+            dropped = True
+            continue
+        kept.append((kind, p[1:] if dropped and p.startswith("\n") else p))
+        dropped = False
+    at = next((i for i, (kind, p) in enumerate(kept)
+               if (kind, tag_name(p)) in (("raw", "style"), ("close", "head"), ("open", "body"))), None)
+    if at is None:
+        raise ValueError("a page with a masthead but no style, </head> or <body> to put its styles before")
+    if place is not None:
+        at = min(at, place)
+    else:       # ahead of what the kit writes before its own styles, too
+        while at and (not kept[at - 1][1].strip() or attributes(kept[at - 1][1]).get("name") in ("protective-marking", "pk-skip")):
+            at -= 1
+        at += at < len(kept) and not kept[at][1].strip()
+    if brand is None and colours:
+        used, today = (set(re.findall(rx, css)) for rx, css in ((r"var\(\s*(--[\w-]+)", _base_style()), (r"(--[\w-]+)\s*:", tokens_css(None))))
+        lacks = sorted((used & today) - set(re.findall(r"(--[\w-]+)\s*:", colours)))
+        if lacks:
+            raise ValueError(f"the page's own colours lack {', '.join(lacks)}, which today's styles use: give its brand")
+    own = _tokens_style(brand) if brand is not None or not colours else colours
+    return "".join([*(p for _, p in kept[:at]), own, _base_style(), *(p for _, p in kept[at:])])
 
 
 def _strip_js_comments(js: str) -> str:
@@ -635,10 +696,6 @@ def _strip_js_comments(js: str) -> str:
     string or a regular expression (a test holds that)."""
     js = re.sub(r"/\*.*?\*/", "", js, flags=re.S)
     return re.sub(r"\n\s*\n+", "\n", js)
-
-
-def _strip_comments(css: str) -> str:
-    return re.sub(r"/\*.*?\*/", "", css, flags=re.S)
 
 
 #: Runs before first paint, so a reader who chose dark never sees a light flash.
@@ -772,7 +829,7 @@ def apply(html: str, lang: str | None = None, features: Iterable[str] | str | No
         html = html[:cs.end()] + pre + html[cs.end():]
     elif hd:
         html = html[:hd.end()] + pre + html[hd.end():]
-    style = f'<style id="{CSS_ID}">\n{_strip_comments(css)}</style>\n'
+    style = f'<style id="{CSS_ID}">\n{strip_css_comments(css)}</style>\n'
     script = f'<script id="{JS_ID}">\n{js}</script>\n'
     # The styles go at the end of the head. A page may leave </head> out (HTML
     # allows it), so failing that they go just before <body>, then just after
@@ -985,7 +1042,10 @@ def fingerprint(html: str, furniture: Any = ()) -> str:
 
 _NO_LINK = {"a", "script", "style", "title", "textarea", "code", "pre", "head", "svg", "button", "summary"}
 REFDATA_ID = "pk-refdata"
-_PIECES = re.compile(r"(<script\b.*?</script\s*>|<style\b.*?</style\s*>|<!--.*?-->|<[^>]+>)", re.S | re.I)
+#: Where a drawing's own words are, and the parts of one that are not shown where
+#: they are written.
+_LABELS = {"text", "tspan", "textpath"}
+_UNSEEN = {"desc", "metadata", "defs", "symbol", "clippath", "mask", "pattern", "marker"}
 _REFDATA = re.compile(r'<script type="application/json" id="pk-refdata">.*?</script>\n?', re.S)
 
 
@@ -1016,11 +1076,98 @@ def _unsafe_url(url: str) -> bool:
     return m is not None and m.group(1).lower() not in ("http", "https")
 
 
+class _Where:
+    """Where in a page a step is, as it reads the pieces in order: the elements
+    it is in whose words are not to be linked (``held``), the open elements of a
+    drawing, and whether a region marked ``data-pk-ref="off"`` holds it."""
+
+    def __init__(self, held: Iterable[str] = (), messages: bool = False) -> None:
+        self.held, self.messages = set(held), messages
+        self.skip: list[str] = []
+        self.drawing: list[str] = []
+        self.off, self.depth = "", 0
+
+    def step(self, kind: str, piece: str) -> None:
+        if kind not in ("open", "close"):
+            return
+        tag = tag_name(piece)
+        if kind == "close":
+            if self.off and tag == self.off:
+                self.depth -= 1
+                self.off = self.off if self.depth else ""
+            for stack in (self.skip, self.drawing):
+                if tag in stack:
+                    while stack.pop() != tag:
+                        pass
+            return
+        at = attributes(piece)
+        if self.off:
+            self.depth += tag == self.off
+        elif at.get("data-pk-ref") == "off" or (self.messages and "pk-message" in at.get("class", "").split()):
+            self.off, self.depth = tag, 1
+        if tag == "a" and not self.drawing and "a" in self.skip:
+            del self.skip[len(self.skip) - 1 - self.skip[::-1].index("a")]      # one link ends another
+        # <a id="x"/>, an old way to write a landing place, is no link and holds nothing.
+        if tag in self.held and not (tag == "a" and piece.endswith("/>") and "href" not in at):
+            self.skip.append(tag)
+        if self.drawing or tag == "svg":
+            self.drawing.append(tag)
+
+
+def _differ(a: dict, b: dict) -> bool:
+    """Whether two cards say different things; what each set is called aside."""
+    return any(a.get(k) != b.get(k) for k in (a.keys() | b.keys()) - {"n"})
+
+
+def _two_entries(ident: str, a: Any, b: Any) -> ValueError:
+    return ValueError(f"{ident!r} has two different entries, one from {a!r} and one from {b!r}: a page carries one card for each identifier")
+
+
+def _entry(refsets: Sequence[dict], ident: str, here: str) -> tuple[dict, dict, dict] | None:
+    """The first refset that holds ``ident``, its entry there and its card (with
+    the address), so all three always come from one place. Refused: an entry
+    another refset gives differently, and an address that is not relative or
+    http(s)."""
+    found: list[tuple[dict, dict, dict]] = []
+    for ref in refsets:
+        e = (ref.get("entries") or {}).get(ident)
+        if e:
+            href, outside = _ref_href(ref, e, here)
+            if _unsafe_url(href):
+                raise ValueError(f"{ref.get('name')!r} {ident!r}: an address must be relative or http(s), not {href!r}")
+            found.append((ref, e, _card(ref, e, href, outside)))
+    for ref, _, card in found[1:]:
+        if _differ(card, found[0][2]):
+            raise _two_entries(ident, found[0][0]["name"], ref["name"])
+    return found[0] if found else None
+
+
+def _tip(ref: dict, ident: str, e: dict) -> str:
+    """An entry in one line, for the link's title."""
+    tip = f'{ref["name"]} {ident}'
+    if e.get("level"):
+        tip += f' ({e["level"].upper()})'
+    line = e.get("title") or e.get("text") or ""
+    if line:
+        tip += ": " + (line if len(line) <= 280 else line[:277].rsplit(" ", 1)[0] + "…")
+    return tip
+
+
+def _card(ref: dict, e: dict, href: str, outside: bool) -> dict:
+    """An entry as the page's data block carries it, for the kit's card and pane."""
+    import json
+    card = {k: v for k, v in (("n", ref["name"]), ("l", e.get("level", "")),
+                              ("t", e.get("title", "")), ("s", e.get("text", "")),
+                              ("f", e.get("fields") or []), ("m", e.get("meta", "")),
+                              ("u", href), ("x", outside)) if v}
+    return json.loads(json.dumps(card))     # as it reads back from a page
+
+
 def link_refs(html: str, refsets: Sequence[dict], here: str = "") -> str:
     """Turn every identifier a ``refset`` knows into a link that explains itself.
 
-    A refset is ``{"name", "pattern", "url"?, "in_code"?, "entries": {id:
-    entry}}``; an entry is ``{"anchor", "doc"?, "level"?, "title"?, "text"?,
+    A refset is ``{"name", "pattern", "url"?, "in_code"?, "in_drawings"?,
+    "entries": {id: entry}}``; an entry is ``{"anchor", "doc"?, "level"?, "title"?, "text"?,
     "fields"?: [[label, text], ...]}``. With ``doc`` the identifier links into
     that document (``here`` is this page's path from the same root), else to
     ``url + anchor``. Every linked identifier also carries its entry in a JSON
@@ -1028,99 +1175,155 @@ def link_refs(html: str, refsets: Sequence[dict], here: str = "") -> str:
     whole entry in a side pane on click. Only identifiers in ``entries`` are
     linked, so a mistyped one stays plain text rather than linking nowhere.
     Text inside a link, a script or a heading's disclosure is left alone, and
-    so is code unless the refset says ``in_code``. A refset's ``url`` must be
-    relative or ``http(s)``: any other scheme (``javascript:``, ``data:``) is
-    refused. Idempotent."""
-    import json
+    so is code unless the refset says ``in_code``. An inline drawing is left
+    alone too unless it says ``in_drawings``, which links the identifiers in the
+    drawing's labels (its ``text``) and nothing else in it.
+
+    A match is linked only when nothing joins it into what could be another
+    identifier (`markup.stands_alone` has the rule), so ``SIGN-3`` is not linked in
+    ``SIGN-30``, ``SIGN-3<b>0</b>`` or ``SIGN-3.1``. Where the pattern can match two
+    known identifiers from one place, the longer is taken.
+
+    An identifier two refsets give different entries or addresses is refused, as
+    is one whose entry differs from the card the page already has for it: when
+    entries change, link the page as it was before it was linked, not the linked
+    one. A refset's ``url``,
+    and any address made from it, must be relative or ``http(s)``: any other
+    scheme (``javascript:``, ``data:``) is refused. Idempotent."""
     for ref in refsets:
         if _unsafe_url(str(ref.get("url") or "")):
             raise ValueError(f"refset {ref.get('name')!r}: a url must be relative or http(s), not {ref.get('url')!r}")
-    sets = [(re.compile(r["pattern"]), r) for r in refsets if r.get("entries")]
+    sets = []
+    for ref in refsets:
+        if ref.get("entries"):
+            # Each identifier as the source may write it, and the lengths to try, longest first.
+            names = {w: k for k in ref["entries"] for w in (_html.escape(k, quote=False), k)}
+            sets.append((re.compile(ref["pattern"]), ref, names, sorted({len(w) for w in names}, reverse=True)))
     if not sets:
         return html
     used: dict[str, dict] = {}
-    old = _REFDATA.search(html)
-    if old:
-        try:
-            used.update(json.loads(old.group(0).split(">", 1)[1].rsplit("</script>", 1)[0].replace("<\\/", "</")))
-        except ValueError:
-            pass
-        html = _REFDATA.sub("", html)
+    cards: dict[str, tuple[dict, dict, dict] | None] = {}
+    known = {k for ref in refsets for k in ref.get("entries") or {}}
     out: list[str] = []
-    skip: list[str] = []
-    # An element marked data-pk-ref="off", and everything inside it, is left
-    # alone (a register whose rows are the entries themselves, say).
-    off_tag, off_depth = "", 0
-    # A script, a style block or a comment is one piece, never parsed for
-    # tags: a script that builds markup in a string would otherwise open or
-    # close tags that are not there.
-    for piece in _PIECES.split(html):
-        if piece.startswith(("<script", "<style", "<!--")):
+    where = _Where(_NO_LINK)
+    read = list(pieces(html))
+    for (kind, piece), around in zip(read, surroundings(read), strict=True):
+        where.step(kind, piece)
+        if kind != "text" or not piece.strip() or where.off:
             out.append(piece)
             continue
-        if piece.startswith("<"):
-            m = re.match(r"<(/?)([a-zA-Z][\w-]*)", piece)
-            if m:
-                tag = m.group(2).lower()
-                if not piece.endswith("/>"):
-                    if off_tag and tag == off_tag:
-                        off_depth += -1 if m.group(1) else 1
-                        if not off_depth:
-                            off_tag = ""
-                    elif not off_tag and not m.group(1) and 'data-pk-ref="off"' in piece:
-                        off_tag, off_depth = tag, 1
-                if tag in _NO_LINK and not piece.endswith("/>"):
-                    if m.group(1):
-                        if tag in skip:
-                            while skip and skip.pop() != tag:
-                                pass
-                    else:
-                        skip.append(tag)
-            out.append(piece)
-            continue
-        if not piece.strip() or off_tag:
-            out.append(piece)
-            continue
-        for rx, ref in sets:
-            if set(skip) - ({"code"} if ref.get("in_code") else set()):
+        label = bool(where.drawing) and where.drawing[-1] in _LABELS and not _UNSEEN.intersection(where.drawing)
+        found: list[tuple[int, int, str]] = []
+        for rx, ref, names, sizes in sets:
+            if set(where.skip) - ({"code"} if ref.get("in_code") else set()) - ({"svg"} if label and ref.get("in_drawings") else set()):
                 continue
-
-            def one(m: re.Match, ref: dict = ref) -> str:
-                ident = m.group(0)
-                e = ref["entries"].get(ident)
-                if not e:
-                    return ident
-                href, outside = _ref_href(ref, e, here)
-                tip = f'{ref["name"]} {ident}'
-                if e.get("level"):
-                    tip += f' ({e["level"].upper()})'
-                line = e.get("title") or e.get("text") or ""
-                if line:
-                    tip += ": " + (line if len(line) <= 280 else line[:277].rsplit(" ", 1)[0] + "…")
-                used[ident] = {k: v for k, v in (("n", ref["name"]), ("l", e.get("level", "")),
-                                                  ("t", e.get("title", "")), ("s", e.get("text", "")),
-                                                  ("f", e.get("fields") or []), ("m", e.get("meta", "")),
-                                                  ("u", href), ("x", outside)) if v}
-                extra = ' target="_blank" rel="noopener"' if outside else ""
-                return (f'<a class="pk-ref" href="{esc(href)}" data-pk-ref="{esc(ident)}" '
-                        f'title="{esc(tip)}"{extra}>{ident}</a>')
-            piece = rx.sub(one, piece)
-        out.append(piece)
+            # Every set reads the page's own words, never a link another made.
+            for m in rx.finditer(piece):
+                a, end = m.span()
+                longer = [a + n for n in sizes if end < a + n <= len(piece) and piece[a:a + n] in names and rx.fullmatch(piece, a, a + n)]
+                for b in [*longer, end]:
+                    word = piece[a:b]
+                    ident = names.get(word) or _html.unescape(word)
+                    if ident not in ref["entries"] or not stands_alone(piece, a, b, around, known, rx):
+                        continue
+                    if ident not in cards:
+                        cards[ident] = _entry(refsets, ident, here)
+                    hit = cards[ident]
+                    if hit and not any(a < y and x < b for x, y, _ in found):
+                        source, e, card = hit
+                        used[ident] = card
+                        extra = ' target="_blank" rel="noopener"' if card.get("x") else ""
+                        found.append((a, b, f'<a class="pk-ref" href="{esc(card.get("u", ""))}" data-pk-ref="{esc(ident)}" '
+                                            f'title="{esc(_tip(source, ident, e))}"{extra}>{word}</a>'))
+                    break
+        at = 0
+        for a, b, link in sorted(found):
+            out += [piece[at:a], link]
+            at = b
+        out.append(piece[at:])
     return _write_refdata("".join(out), used)
 
 
-def _write_refdata(html: str, used: dict[str, dict]) -> str:
-    """``html`` with ``used`` merged into its identifier data block."""
+def link_marked(html: str, refsets: Sequence[dict], here: str = "", missing: list[str] | None = None) -> str:
+    """Give each link the page marks with an identifier that identifier's card.
+
+    For words that are not the identifier itself, or a link the page already
+    makes: ``<a data-pk-ref="SIGN-3">the loose stones</a>``. The identifier is
+    looked up whole in the ``entries`` of ``refsets`` (``pattern`` is not used;
+    two different entries for it are refused, as in `link_refs`, and so is a page
+    already linked from entries that have since changed). The link gets
+    the entry's address unless it has an ``href`` of its own, which stays (an
+    empty one counts as none and is filled), and the card and pane an identifier
+    in the text gets. It is read wherever it stands, a drawing and a region
+    marked ``data-pk-ref="off"`` included, because the mark is the page's own.
+
+    A mark that finds nothing to point at is never passed over: with
+    ``missing`` a list, each such identifier is added to it and its link left as
+    it was; without, all of them are named in a ``ValueError``. An entry with no
+    address counts as nothing to point at; the links `link_refs` itself made to
+    show such an entry's card are left as they are. A mark on any element but a link is always a ``ValueError``.
+    Idempotent."""
+    known = _read_refdata(html)
+    used: dict[str, dict] = {}
+    lost: list[str] = []
+    out: list[str] = []
+    for kind, piece in pieces(html):
+        at = attributes(piece) if kind in ("open", "empty") else {}
+        ident = at.get("data-pk-ref", "off")
+        if ident != "off":
+            if tag_name(piece) != "a":
+                raise ValueError(f"only a link can be marked with an identifier, not <{tag_name(piece)}>: {ident!r}")
+            own = at.get("href") or at.get("xlink:href")
+            hit = _entry(refsets, ident, here)
+            address = hit[2].get("u") if hit else None
+            # `link_refs` links an entry with no address too, for its card: such a link is made already.
+            made = piece.startswith(f'{OWN_LINK}" href="" ') and ident in known and not address
+            if not (own or address or made) or not (hit or ident in known):
+                lost += [ident] if ident not in lost else []
+                out.append(piece)
+                continue
+            if "pk-ref" not in at.get("class", "").split():
+                piece = with_attribute(piece, "class", f'{at.get("class", "")} pk-ref'.strip())
+            if hit:
+                ref, e, card = hit
+                used[ident] = card
+                if address and not own:
+                    new = {"href": address, "title": at.get("title") or _tip(ref, ident, e),
+                           **({"target": "_blank", "rel": "noopener"} if card.get("x") else {})}
+                    for name, value in new.items():
+                        piece = with_attribute(piece, name, value)
+        out.append(piece)
+    if missing is not None:
+        missing += lost
+    elif lost:
+        raise ValueError(f"marked for a link, with nothing to point at: {', '.join(map(repr, lost))}")
+    return _write_refdata("".join(out), used) if used else "".join(out)
+
+
+def _read_refdata(html: str) -> dict[str, dict]:
+    """The entries in a page's identifier data block."""
     import json
     old = _REFDATA.search(html)
-    if old:
-        try:
-            used = {**json.loads(old.group(0).split(">", 1)[1].rsplit("</script>", 1)[0].replace("<\\/", "</")), **used}
-        except ValueError:
-            pass
-        html = _REFDATA.sub("", html)
+    try:
+        return json.loads(old.group(0).split(">", 1)[1].rsplit("</script>", 1)[0].replace("<\\/", "</")) if old else {}
+    except ValueError:
+        return {}
+
+
+def _write_refdata(html: str, used: dict[str, dict]) -> str:
+    """``html`` with ``used`` merged into its identifier data block. A card that
+    differs from the one links on the page already show is refused."""
+    import json
+    old = _read_refdata(html)
+    for ident in sorted(used.keys() & old.keys()):
+        if _differ(used[ident], old[ident]):
+            raise _two_entries(ident, old[ident].get("n"), used[ident].get("n"))
+    used = {**used, **old}
+    html = _REFDATA.sub("", html)
     if used:
         blob = json.dumps(used, ensure_ascii=False, separators=(",", ":"), sort_keys=True).replace("</", "<\\/")
+        # A browser that meets <!-- and then <script in a script reads on past its end.
+        blob = blob.replace("<!--", "\\u003c!--")
         block = f'<script type="application/json" id="{REFDATA_ID}">{blob}</script>\n'
         # Before the kit's own script, which `apply` always puts last, so
         # applying the kit again leaves the page exactly as it was.
@@ -1141,27 +1344,27 @@ _SOURCE_HEADINGS = {"sources", "references", "bibliography", "works cited"}
 
 
 def _text(fragment: str) -> str:
-    return re.sub(r"\s+", " ", _html.unescape(re.sub(r"<[^>]+>", " ", fragment))).strip()
+    return " ".join(_html.unescape("".join(p if kind == "text" else " " for kind, p in pieces(fragment))).split())
 
 
-def _source_regions(html: str) -> list[tuple[int, int]]:
+def _source_regions(html: str, plain: str) -> list[tuple[int, int]]:
     """Where a page lists its sources: an element marked ``data-pk-sources``,
     or what follows an h2 or h3 titled Sources, References, Bibliography or
     Works cited (a number shown before the title is allowed), up to the next
-    heading of the same or a higher level."""
+    heading of the same or a higher level. ``plain`` is the page's `outline`."""
     regions = []
-    for m in re.finditer(r"<([a-zA-Z][\w-]*)\b[^>]*\bdata-pk-sources\b[^>]*>", html):
-        tag, depth, i = m.group(1).lower(), 1, m.end()
-        for t in re.finditer(rf"<(/?){tag}\b[^>]*>", html[i:], re.I):
+    for m in re.finditer(r"<([a-zA-Z][\w-]*)\b[^>]*\sdata-pk-sources(?=[\s=/>])[^>]*>", plain):
+        tag, depth = m.group(1).lower(), 1
+        for t in re.compile(rf"<(/?){tag}(?=[\s/>])[^>]*>", re.I).finditer(plain, m.end()):
             depth += -1 if t.group(1) else 1
             if not depth:
-                regions.append((m.start(), i + t.end()))
+                regions.append((m.start(), t.end()))
                 break
-    for m in re.finditer(r"<(h[23])\b[^>]*>(.*?)</\1\s*>", html, re.I | re.S):
-        words = re.sub(r"^[\d.\s]+", "", _text(m.group(2))).lower()
+    for m in re.finditer(r"<(h[23])\b[^>]*>(.*?)</\1\s*>", plain, re.I | re.S):
+        words = re.sub(r"^[\d.\s]+", "", _text(html[m.start(2):m.end(2)])).lower()
         if words in _SOURCE_HEADINGS:
             stop = r"<h2\b" if m.group(1).lower() == "h2" else r"<h[23]\b"
-            nxt = re.compile(stop, re.I).search(html, m.end())
+            nxt = re.compile(stop, re.I).search(plain, m.end())
             regions.append((m.end(), nxt.start() if nxt else len(html)))
     return regions
 
@@ -1177,40 +1380,44 @@ def link_sources(html: str, here: str = "", name: str = "Source") -> str:
     shows a card naming the source, as identifiers do (`link_refs`). The list
     itself is marked ``data-pk-ref="off"`` so its rows do not link to
     themselves. Idempotent; a page with no source list is returned unchanged."""
-    regions = _source_regions(html)
+    # Found in the page's outline, so nothing in a script, a comment or an
+    # attribute is taken for a list, and read from the page itself.
+    plain = outline(html)
+    regions = _source_regions(html, plain)
     if not regions:
         return html
+
+    def cells(tag: str, a: int, b: int) -> list[str]:
+        rx = re.compile(rf"<{tag}(?=[\s/>])[^>]*>(.*?)</{tag}\s*>", re.I | re.S)
+        return [_text(html[c.start(1):c.end(1)]) for c in rx.finditer(plain, a, b)]
     entries: dict[str, dict] = {}
-    marks: list[int] = []
+    marks: set[int] = set()
     for start, end in regions:
-        part = html[start:end]
-        heads = []
-        thead = re.search(r"<thead\b.*?</thead\s*>", part, re.I | re.S)
-        if thead:
-            heads = [_text(h) for h in re.findall(r"<th\b[^>]*>(.*?)</th\s*>", thead.group(0), re.I | re.S)]
-        for row in re.finditer(r"<(tr|li)\b([^>]*)>(.*?)</\1\s*>", part, re.I | re.S):
-            rid = re.search(r'\bid="([^"]+)"', row.group(2))
+        thead = re.compile(r"<thead\b.*?</thead\s*>", re.I | re.S).search(plain, start, end)
+        heads = cells("th", *thead.span()) if thead else []
+        for row in re.compile(r"<(tr|li)(?=[\s/>])[^>]*>(.*?)</\1\s*>", re.I | re.S).finditer(plain, start, end):
+            rid = attributes(html[row.start():row.start(2)]).get("id")
             if not rid:
                 continue
             if row.group(1).lower() == "tr":
-                cells = [_text(c) for c in re.findall(r"<t[dh]\b[^>]*>(.*?)</t[dh]\s*>", row.group(3), re.I | re.S)]
+                got = cells("t[dh]", *row.span(2))
             else:
-                lead = re.match(r"\s*<(code|b|strong)\b[^>]*>(.*?)</\1\s*>(.*)", row.group(3), re.I | re.S)
-                cells = [_text(lead.group(2)), _text(lead.group(3))] if lead else []
-            if len(cells) < 2 or not re.fullmatch(r"[^\s]{2,40}", cells[0]) or cells[0] in entries:
+                lead = re.compile(r"\s*<(code|b|strong)(?=[\s/>])[^>]*>(.*?)</\1\s*>(.*)", re.I | re.S).match(plain, *row.span(2))
+                got = [_text(html[lead.start(n):lead.end(n)]) for n in (2, 3)] if lead else []
+            if len(got) < 2 or not re.fullmatch(r"[^\s]{2,40}", got[0]) or got[0] in entries:
                 continue
             fields = [[heads[i] if i < len(heads) and heads[i] else f"Column {i + 1}", c]
-                      for i, c in enumerate(cells[2:], 2) if c]
-            details = " · ".join(c for c in cells[2:] if c)
-            entries[cells[0]] = {"anchor": rid.group(1), "doc": here or "\0this page", "title": cells[1],
-                                 "meta": details, "fields": fields}
-        for lst in re.finditer(r"<(table|ul|ol)\b(?![^>]*data-pk-ref=)", part, re.I):
-            marks.append(start + lst.end())
+                      for i, c in enumerate(got[2:], 2) if c]
+            details = " · ".join(c for c in got[2:] if c)
+            entries[got[0]] = {"anchor": rid, "doc": here or "\0this page", "title": got[1],
+                               "meta": details, "fields": fields}
+        for lst in re.compile(r"<(table|ul|ol)(?=[\s/>])(?![^>]*data-pk-ref=)", re.I).finditer(plain, start, end):
+            marks.add(lst.end())
     if not entries:
         return html
     for at in sorted(marks, reverse=True):
         html = html[:at] + ' data-pk-ref="off"' + html[at:]
-    markers = sorted(entries, key=len, reverse=True)
+    markers = sorted({w for k in entries for w in (k, _html.escape(k, quote=False))}, key=lambda w: (-len(w), w))
     pattern = r"(?<![\w\-\[])(?:" + "|".join(re.escape(k) for k in markers) + r")(?![\w\-\]])"
     html = link_refs(html, [{"name": name, "pattern": pattern, "in_code": True, "entries": entries}],
                      here or "\0this page")
@@ -1224,37 +1431,25 @@ def _card_source_links(html: str, entries: dict[str, dict], name: str) -> str:
     by_anchor = {e["anchor"]: k for k, e in entries.items()}
     used: dict[str, dict] = {}
     out: list[str] = []
-    off_tag, off_depth = "", 0
-    for piece in _PIECES.split(html):
-        if piece.startswith(("<script", "<style", "<!--")) or not piece.startswith("<"):
-            out.append(piece)
-            continue
-        m = re.match(r"<(/?)([a-zA-Z][\w-]*)", piece)
-        tag = m.group(2).lower() if m else ""
-        if m and not piece.endswith("/>"):
-            if off_tag and tag == off_tag:
-                off_depth += -1 if m.group(1) else 1
-                if not off_depth:
-                    off_tag = ""
-            elif not off_tag and not m.group(1) and 'data-pk-ref="off"' in piece:
-                off_tag, off_depth = tag, 1
-        href = re.search(r'\bhref="#([^"]+)"', piece) if tag == "a" and not off_tag else None
-        key = by_anchor.get(_html.unescape(href.group(1))) if href else None
-        if key and "data-pk-ref=" not in piece:
+    where = _Where()
+    for kind, piece in pieces(html):
+        where.step(kind, piece)
+        at = attributes(piece) if kind in ("open", "empty") and tag_name(piece) == "a" and not where.off else {}
+        href = at.get("href", "")
+        key = by_anchor.get(href[1:]) if href.startswith("#") else None
+        if key and "data-pk-ref" not in at:
             e = entries[key]
             used[key] = {k: v for k, v in (("n", name), ("t", e["title"]), ("m", e["meta"]), ("f", e["fields"]),
                                            ("u", "#" + e["anchor"])) if v}
-            cls = re.search(r'\bclass="([^"]*)"', piece)
-            piece = (piece.replace(cls.group(0), f'class="{cls.group(1)} pk-ref"', 1) if cls
+            piece = (with_attribute(piece, "class", f'{at["class"]} pk-ref') if "class" in at
                      else '<a class="pk-ref"' + piece[2:])
-            piece = re.sub(r"\s*/?>$", "", piece) + f' data-pk-ref="{esc(key)}">'
+            piece = with_attribute(piece, "data-pk-ref", key)
         out.append(piece)
     return _write_refdata("".join(out), used) if used else "".join(out)
 
 
 # ── defined terms: a word the reader may not know explains itself ───────────
 
-_MESSAGE = re.compile(r'\bclass="[^"]*\bpk-message\b')
 _NO_TERM = _NO_LINK | {"h1", "h2", "h3", "h4", "h5", "h6", "th", "caption", "label", "dt", "dfn", "abbr"}
 
 
@@ -1283,7 +1478,8 @@ def link_terms(html: str, glossary: dict, here: str = "") -> str:
     ``data-pk-ref="off"`` (a glossary's own list) are left alone.
     Idempotent: a page already carrying a term's link is left as it is."""
     entries = glossary.get("entries") or {}
-    if not entries or 'class="pk-ref pk-term"' in html:
+    read = list(pieces(html))
+    if not entries or any(kind == "open" and "pk-term" in p and "pk-term" in attributes(p).get("class", "").split() for kind, p in read):
         return html
     if _unsafe_url(str(glossary.get("url") or "")):
         raise ValueError(f"glossary {glossary.get('name')!r}: a url must be relative or http(s)")
@@ -1303,41 +1499,18 @@ def link_terms(html: str, glossary: dict, here: str = "") -> str:
     used: dict[str, dict] = {}
     seen: set[str] = set()
     out: list[str] = []
-    skip: list[str] = []
-    off_tag, off_depth = "", 0
-    for piece in _PIECES.split(html):
-        if piece.startswith(("<script", "<style", "<!--")):
-            out.append(piece)
-            continue
-        if piece.startswith("<"):
-            m = re.match(r"<(/?)([a-zA-Z][\w-]*)", piece)
-            if m:
-                tag = m.group(2).lower()
-                if not m.group(1) and (tag == "h2" or (tag == "section" and "pk-part" in piece)):
-                    seen.clear()
-                if not piece.endswith("/>"):
-                    if off_tag and tag == off_tag:
-                        off_depth += -1 if m.group(1) else 1
-                        if not off_depth:
-                            off_tag = ""
-                    elif not off_tag and not m.group(1) and ('data-pk-ref="off"' in piece or _MESSAGE.search(piece)):
-                        off_tag, off_depth = tag, 1
-                if tag in _NO_TERM and not piece.endswith("/>"):
-                    if m.group(1):
-                        if tag in skip:
-                            while skip and skip.pop() != tag:
-                                pass
-                    else:
-                        skip.append(tag)
-            out.append(piece)
-            continue
-        if not piece.strip() or off_tag or skip:
+    where = _Where(_NO_TERM, messages=True)
+    for (kind, piece), around in zip(read, surroundings(read), strict=True):
+        where.step(kind, piece)
+        if kind == "open" and (tag_name(piece) == "h2" or (tag_name(piece) == "section" and "pk-part" in piece)):
+            seen.clear()
+        if kind != "text" or not piece.strip() or where.off or where.skip:
             out.append(piece)
             continue
 
-        def one(m: re.Match) -> str:
+        def one(m: re.Match, piece: str = piece, around: tuple[str, str] = around) -> str:
             term = spell[m.lastgroup or ""]
-            if term in seen:
+            if term in seen or not stands_alone(piece, *m.span(), around):
                 return m.group(0)
             e = entries[term]
             key = "term:" + term
@@ -1396,7 +1569,6 @@ def page(title: str, *, brand: dict | None = None, parts: Sequence[dict] | None 
     logo = logo if logo is not None else logo_uri(b.get("logo"))
     name, alt = b.get("name") or "", b.get("name_alt") or b.get("name_te_reo") or ""
     alt_lang = b.get("name_alt_lang") or ("mi" if b.get("name_te_reo") else "")
-    base_css = _strip_comments(_read("base.css"))
 
     mark = ""
     if logo:
@@ -1493,8 +1665,7 @@ def page(title: str, *, brand: dict | None = None, parts: Sequence[dict] | None 
         f"<title>{esc(title)}</title>\n{desc}"
         f'<meta name="generator" content="pagekit {VERSION}">\n'
         f'<script id="{PREPAINT_ID}">{PREPAINT}</script>\n'
-        f'<style id="{TOKENS_ID}">\n{tokens_css(b)}</style>\n'
-        f'<style id="{BASE_ID}">\n{base_css}</style>\n'
+        f"{_tokens_style(b)}{_base_style()}"
         f'<style id="{CSS_ID}">\n</style>\n'
         f"{head_extra}</head>\n<body>\n"
         '<a class="pk-skip" href="#pk-main">Skip to the content</a>\n'
@@ -1554,7 +1725,9 @@ def _scope_css(css: str, scope: str) -> str:
     """``css`` made to apply inside ``scope`` only, with CSS @scope. The page
     level (``:root``, ``html``, ``body``) becomes the scope's own root, and
     rules that only work at page level (``@page``, ``@import``) are dropped."""
-    css = _strip_comments(css)
+    # A licence notice is set aside whole: its words are not rules to edit.
+    notices: list[str] = []
+    css = strip_css_comments(css, notices)
     css = re.sub(r"@import[^;]*;", "", css)
     # Keyframes and font faces are page-level definitions: lift them out.
     lifted = []
@@ -1573,7 +1746,7 @@ def _scope_css(css: str, scope: str) -> str:
         out.append(css[pos:m.start()] + sels + "{")
         pos = m.end()
     out.append(css[pos:])
-    return "".join(lifted) + f"\n@scope ({scope}) {{\n{''.join(out)}\n}}\n"
+    return "".join([*notices, *lifted]) + f"\n@scope ({scope}) {{\n{''.join(out)}\n}}\n"
 
 
 def _prefix_ids(html: str, prefix: str) -> str:

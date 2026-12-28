@@ -28,12 +28,16 @@ python3 -m pagekit apply PAGE.html -o OUT.html --lang en-NZ
 | Any page | `pagekit.check(html)` / `python3 -m pagekit check PAGE…` | What would stop it travelling as one file: anything it loads or sends from outside itself in its markup (scripts, styles, fonts, pictures, embedded objects, a base address, a meta refresh, network hints, form actions, link pings). It does not read what a page's own script fetches |
 | Any page | `python3 tools/probe.py PAGE… [--shots DIR]` (needs Playwright) | Every feature exercised in Chromium and WebKit, four ways each (below), and a check that the page carries every feature it uses |
 | A page changed after it was built | `pagekit.refit(html)` | Its kit brought up to date with what the page now uses |
+| A page `page()` made some time ago | `pagekit.apply(pagekit.restyle(html))` | The same page with today's base styles and reader features. `restyle(html, brand)` also gives it that brand's colours, which it needs if today's styles use a colour the page lacks |
+| A finished page on its way to its readers | `pagekit.strip_comments(html)` | The same page without the notes its makers left in its source (*Before a page goes out*, below) |
 
 `examples/sample.py` builds `examples/sample.html`: every feature on invented
 content (a community garden's season report). Open it to see the kit, or use it to test a
 hosting route. `examples/small.py` builds `examples/small.html` on demand, a
 short page that uses only some features, and `examples/table_term.py` builds
 `examples/table_term.html`, a page whose first table holds a defined term;
+`examples/track.py` builds `examples/track.html`, a page with identifiers in a
+drawing and a link it marked itself;
 `examples/estate_table.py` builds a page whose estate map fills the window,
 with a table under it, and `examples/report.py` builds `examples/report.html`,
 a report page with something in every section, and `examples/counts.py` builds
@@ -73,9 +77,9 @@ page only when its markup uses them, found while the page is built
 does not show (content its own script adds later) with `page(features=…)` or
 `apply(html, features=…)`, or `"all"`; the names are kept in the page as
 `<meta name="pk-features">`. A page that runs a script of its own and names
-none carries every feature. `link_refs`, `link_sources` and `link_terms` bring
-the cards with them; after any other change, `refit(html)`. The design, and how
-to add a feature, are in `docs/optional-features.md`.
+none carries every feature. `link_refs`, `link_marked`, `link_sources` and
+`link_terms` bring the cards with them; after any other change, `refit(html)`.
+The design, and how to add a feature, are in `docs/optional-features.md`.
 
 - **The panel**, down the left of every page with sections: a search over the
   whole document (hidden parts, collapsed rows and closed sections included),
@@ -169,6 +173,46 @@ to add a feature, are in `docs/optional-features.md`.
   file. A refset's `url` must be relative or `http(s)`; any other scheme is
   refused. Inside a SharePoint, OneDrive or Teams viewer the pane works, but its
   link to another file or outside site may not (the viewer blocks both).
+  An identifier is linked only when nothing joins it into what could be another
+  one. With comments and character references read through, these do:
+  - a letter, a digit or `_` straight against it (`SIGN-30`, `SIGN-3b`);
+  - a digit with one `.` or `-` between (`SIGN-3.1`, `SIGN-3-4`, `1.SIGN-3`);
+  - across a tag (not that of a link the kit made), digits only: one after it
+    (`SIGN-3<b>0</b>`), and one before it if the identifier begins with a digit.
+    Labels side by side (`<b>SIGN-3</b><span>Mind the step</span>`) join
+    nothing;
+  - anything that makes a longer name with it that is a known identifier or that
+    the pattern matches whole.
+
+  A hyphen or a full stop between two known identifiers joins neither to the
+  other, and both are linked (`SIGN-3-SIGN-4`, `SIGN-3.SIGN-4`). Only a full
+  stop with a digit on each side, a decimal point, still joins them. A block, a
+  cell, a line break, a raised note number (`<sup>`), a new line of a drawing's
+  label and the kit's own boxes (`pk-chip`) each end a word. A page's own styles
+  are not read, so a digit its styles set apart still counts as joined. An
+  identifier the pattern does not match is not linked, and nothing says so.
+
+  A page carries one card for each identifier, so one that two refsets give
+  different entries or addresses is refused (the sets' names may differ). A page
+  that is already linked keeps its cards: if an entry has changed since,
+  `link_marked` refuses the page, and `link_refs` refuses it when it finds that
+  identifier unlinked. Keep the page as it was before linking, and link that
+  again.
+- **Identifiers in a drawing.** An inline drawing is left alone unless the
+  refset says `"in_drawings": True`. Then the identifiers in its labels (the
+  words in its `text` elements) are links, underlined with dots, with the same
+  card and pane; its
+  title, its description and anything in `defs` are not touched, nor is HTML
+  inside a `foreignObject`. Give such a drawing `role="group"`, not
+  `role="img"`, which hides its links from a screen reader.
+- **Links a page marks itself.** `link_marked(html, refsets, here)` gives
+  `<a data-pk-ref="SIGN-3">the loose stones</a>` the address, card and pane of
+  `SIGN-3`. A link with an `href` of its own keeps it and gains the card; an
+  empty `href` is filled. Only a link can be marked: a mark on another element
+  is an error. The identifier is looked up whole. One that finds nothing to
+  point at (no such entry, or an entry with no address) stops the build with a
+  `ValueError` naming every such mark; pass a list as `missing=` to be given them
+  instead, and their links are left as they were.
 - **Sources that explain themselves.** `link_sources(html, here)` reads the
   page's own list of sources: what follows an h2 or h3 titled Sources,
   References, Bibliography or Works cited, or any element marked
@@ -720,8 +764,35 @@ heading left empty, which is dropped: escape what you put in them.
 Engines: Chromium is what Chrome and Edge run; WebKit is what Safari runs.
 The probe uses Playwright's builds of both, not the installed browsers.
 
+## Before a page goes out
+
+Anyone who opens a page can view its source, so what its makers wrote in
+comments travels with it. `strip_comments(html)` takes out:
+
+- HTML comments, those in a drawing and its styles included;
+- the comments in its CSS styles.
+
+It leaves:
+
+- scripts, whole: `//` and `/*` can be part of code there;
+- what only looks like a comment: in an attribute (a `style=` included), a
+  title, a text box, or a CSS string or address;
+- a comment that is never closed, and everything after an `<svg>` that is never
+  closed;
+- `/*! … */` in a style, the form a licence notice takes;
+- a style in another language than CSS;
+- conditional comments (`<!--[if mso]>`), which hold markup for the programs
+  that read them, and a drawing's style that holds one.
+
+Where a comment is all that keeps two things apart, an empty one stays in its
+place. Run it last, and not on a page whose own script looks for comments. It
+does not look for notes anywhere else, such as attributes or a script's comments.
+
 ## Changing the kit: traps already paid for
 
+- A step that changes a page reads it through `markup.pieces`, never with a
+  pattern over the whole source: `>` may sit in an attribute, and a script may
+  hold what looks like a tag or a comment.
 - `kit.js` is one scope: check a new function's name is not already taken
   (`grep -n "function name(" src/pagekit/kit.js`). A second `say()` once
   silently replaced one feature's screen-reader announcement with another's

@@ -50,7 +50,7 @@ because the kit decides it when the fold opens.
 
 Two cases the markup cannot show:
 
-- **Content added after the build.** `link_refs`, `link_sources` and
+- **Content added after the build.** `link_refs`, `link_marked`, `link_sources` and
   `link_terms` add the cards themselves. Any other change: `refit(html)`.
 - **Content a page's own script adds when it runs.** A page that runs a
   script of its own carries every feature, unless it names the ones its

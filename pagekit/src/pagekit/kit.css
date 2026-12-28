@@ -293,6 +293,8 @@ th[aria-sort="descending"] .pk-sortmark::after { content: "\25BC"; opacity: 1; }
 /* pk:feature cards */
 /* ── identifiers: a card on hover, the whole entry in a pane ─────────────── */
 a.pk-ref[data-pk-ref] { text-decoration-style: dotted; text-underline-offset: 3px; cursor: help; }
+/* a browser underlines no link inside a drawing */
+svg a.pk-ref[data-pk-ref] { text-decoration-line: underline; }
 /* a defined term reads as part of the sentence: the text's own colour, a dotted line under it */
 a.pk-term[data-pk-ref], .pk-prose a.pk-term[data-pk-ref] { color: inherit; text-decoration: underline dotted; text-decoration-color: var(--pk-muted); text-underline-offset: 3px; }
 a.pk-term[data-pk-ref]:hover { text-decoration-color: var(--pk-solid); }

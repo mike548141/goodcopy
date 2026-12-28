@@ -25,7 +25,8 @@ diagram out and a link to a section (by real mouse clicks), tabs within a
 section (by real clicks and keys), the title block one part at a time, an
 estate map and a page of its flows as sequences,
 showing items by level (by real clicks and keys), charts of counts, a table to
-filter and the counts that link into it, defined terms, a link arriving
+filter and the counts that link into it, defined terms, identifiers in a drawing
+and links the page marks (pointed at, reached with Tab and clicked), a link arriving
 into a closed section, the theme switch, reduced motion, print) and checks each did what
 it should. Screenshots go to ``--shots``.
 
@@ -2016,7 +2017,8 @@ def count_checks(pg, frame, mode: str) -> list:
         before = s["first"]
         seen = []
         for _ in range(3):
-            frame.locator('[data-probe-ft="sort"]').click()
+            # In the table: a heading pinned to the top of the screen is a copy, marks and all.
+            frame.locator('[data-probe-ft="box"] [data-probe-ft="sort"]').click()
             seen.append(state())
         up, down, back = seen
         known = [n for n in up["nums"] if n is not None]
@@ -2102,6 +2104,92 @@ def term_checks(pg, frame, mode: str) -> list:
             text = frame.evaluate(TERM_PANE)
             out.append(["a click on a term defined elsewhere opens its meaning in the pane",
                         t["key"] in text and t["text"][:30] in text, t["key"]])
+        pg.wait_for_timeout(300)
+    return out
+
+
+#: The answer of a check that found nothing to look at: neither a pass nor a
+#: failure, and said once for each page.
+NOT_CHECKED = "not checked"
+
+# An identifier in a drawing's label, and a link the page marked whose words are
+# not its identifier: what a reader sees on pointing at one, on reaching it by
+# keyboard and on clicking it.
+REF_PICK = r"""async (kind) => { const d = document;
+  d.querySelectorAll('[data-probe-ref]').forEach(x => x.removeAttribute('data-probe-ref'));
+  const data = JSON.parse((d.getElementById('pk-refdata') || {}).textContent || '{}');
+  const hrefOf = a => a.getAttribute('data-pk-href') || a.getAttribute('href') || '';
+  const drawn = a => !!a.closest('svg');
+  const all = [...d.querySelectorAll('a.pk-ref[data-pk-ref]')].filter(x => { const id = x.getAttribute('data-pk-ref'), e = data[id];
+    return e && !e.k && (kind === 'marked' ? !drawn(x) && !x.textContent.includes(id)
+      : drawn(x) && hrefOf(x).startsWith('#') === (kind === 'drawn here')); });
+  const a = all.find(x => x.getClientRects().length);
+  if (!a) return {none: all.length};
+  a.setAttribute('data-probe-ref', 'on');
+  a.scrollIntoView({block: 'center', behavior: 'instant'});
+  await new Promise(r => setTimeout(r, 400));
+  const id = a.getAttribute('data-pk-ref');
+  return {id, title: data[id].t || '', target: hrefOf(a), underlined: getComputedStyle(a).textDecorationLine.includes('underline'),
+    shown: !a.closest('[role="img"], [aria-hidden="true"]')}; }"""
+
+
+# A box to type in just ahead of the link, or of the drawing that holds it: a
+# click puts the keyboard there in every engine, and Tab goes on to the link.
+REF_BEFORE = r"""(on) => { const d = document, old = d.querySelector('[data-probe-before]');
+  if (old) old.remove();
+  if (!on) return;
+  let a = d.querySelector('[data-probe-ref="on"]');
+  while (a.closest('svg')) a = a.closest('svg').parentElement.closest('svg') || a.closest('svg').parentElement;
+  const box = d.createElement('input'); box.setAttribute('data-probe-before', ''); box.style.cssText = 'position:fixed;top:40%;left:40%;z-index:99';
+  a.parentElement.insertBefore(box, a); }"""
+# The middle of the link. The mouse is sent there directly: Playwright's own
+# hover takes a link inside a drawing's text to be somewhere else in Chromium.
+# The page's frame fills the window, so a place in one is the same in the other.
+REF_AT = r"""() => { const r = document.querySelector('[data-probe-ref="on"]').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }"""
+REF_REACHED = r"""() => { const a = document.activeElement; return !!a && a.getAttribute('data-probe-ref') === 'on'; }"""
+
+
+def ref_checks(pg, frame, mode: str) -> list:
+    out: list = []
+    # Safari's engine leaves links out of Tab's order unless Option is held.
+    tab = "Alt+Tab" if pg.context.browser.browser_type.name == "webkit" else "Tab"
+    for kind in ("drawn away", "drawn here", "marked"):
+        t = frame.evaluate(REF_PICK, kind)
+        if "none" in t:
+            why = f"{t['none']} on the page, none in view" if t["none"] else "none on the page"
+            out.append([f"identifiers {kind}", NOT_CHECKED, why])
+            continue
+        what = "a link the page marked" if kind == "marked" else f"an identifier in a drawing ({kind.split()[1]})"
+
+        def says(text: str, t: dict = t) -> bool:
+            return t["id"] in text and t["title"][:30] in text
+        pg.mouse.move(2, 2)
+        pg.wait_for_timeout(200)
+        pg.mouse.move(*frame.evaluate(REF_AT))
+        pg.wait_for_timeout(600)
+        tip = frame.evaluate(TERM_TIP)
+        out.append([f"{what} shows its card on hover", says(tip), f"{t['id']}: {tip[:80]!r}"])
+        out.append([f"{what} looks like a link and is there for a screen reader", t["underlined"] and t["shown"],
+                    f"underlined: {t['underlined']}; not inside a picture's one label: {t['shown']}"])
+        frame.evaluate(REF_BEFORE, True)
+        frame.locator("[data-probe-before]").click()
+        pg.mouse.move(2, 2)
+        pg.wait_for_timeout(300)
+        gone, tabs = frame.evaluate(TERM_TIP) == "", 0
+        while tabs < 12 and not frame.evaluate(REF_REACHED):
+            pg.keyboard.press(tab)
+            tabs += 1
+        reached = frame.evaluate(REF_REACHED)
+        pg.wait_for_timeout(300)
+        out.append([f"{what} is reached with {tab} and shows its card", gone and reached and says(frame.evaluate(TERM_TIP)),
+                    f"{t['id']}: the hover card had gone: {gone}; reached: {reached}, after {tabs}"])
+        frame.evaluate(REF_BEFORE, False)
+        pg.mouse.click(*frame.evaluate(REF_AT))
+        if t["target"].startswith("#"):
+            out.append([f"a click on {what} lands on its entry", frame.evaluate(TERM_LANDED, t["target"][1:]), t["target"]])
+        else:
+            text = frame.evaluate(TERM_PANE)
+            out.append([f"a click on {what} opens its entry in the pane", says(text), t["id"]])
         pg.wait_for_timeout(300)
     return out
 
@@ -2269,6 +2357,10 @@ def run(page_path: Path, shots: Path | None, chromium: str | None, webkit: str |
                     except Exception as e:
                         checks.append(["defined terms", False, str(e).splitlines()[0][:160]])
                     try:
+                        checks += ref_checks(pg, frame, mode)
+                    except Exception as e:
+                        checks.append(["identifiers in a drawing and marked links", False, str(e).splitlines()[0][:160]])
+                    try:
                         checks += tab_checks(pg, frame, mode)
                     except Exception as e:
                         checks.append(["tabs within a section", False, str(e).splitlines()[0][:160]])
@@ -2355,6 +2447,11 @@ def main() -> int:
     for pth in a.pages:
         res = run(pth, a.shots, a.chromium, a.webkit)
         every[str(pth)] = res
+        skipped = {(c[0], c[2]) for r in res for c in r["checks"] if c[1] == NOT_CHECKED}
+        for r in res:
+            r["checks"] = [c for c in r["checks"] if c[1] != NOT_CHECKED]
+        for name, why in sorted(skipped):
+            print(f"not checked on {pth.name}: {name} ({why})")
         for r in res:
             fails = [c for c in r["checks"] if not c[1]]
             bad += len(fails) + len(r["errors"])

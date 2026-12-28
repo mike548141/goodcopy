@@ -320,3 +320,45 @@
   `filter-table`.
 - `tools/probe.py` checks that what a chart draws can be seen and is in proportion,
   and filters, searches, sorts and prints a table by real clicks and keys.
+- Identifiers in a drawing: a refset with `"in_drawings": True` has `link_refs`
+  link the identifiers in an inline drawing's labels, with the same card and
+  pane as in the text. Without it a drawing is left alone, as before.
+- `link_marked(html, refsets, here)` gives a link the page marks with an
+  identifier (`<a data-pk-ref="SIGN-3">the loose stones</a>`) that identifier's
+  address, card and pane. A mark with nothing to point at raises an error that
+  names it, or is handed back in `missing=`.
+- `strip_comments(html)` takes the HTML and CSS comments out of a finished page
+  and changes nothing it shows.
+- `restyle(html, brand)` puts today's base styles on a page `page()` made
+  earlier; `apply(restyle(html))` renews all the kit's styles and its script.
+- `link_refs` links an identifier only when nothing joins it into what could be
+  another one (the README has the rule). A loose pattern no longer takes `SIGN-3`
+  out of `SIGN-30`, `SIGN-3<b>0</b>`, `SIGN-3.1` or `SIGN-3-4`, or a number out of
+  `&#39;`. Labels side by side, and two known identifiers with a hyphen or a full
+  stop between them, are linked.
+  Where a pattern can match two known identifiers from one place, the longer is
+  taken. `link_sources` and `link_terms` follow the same rule, so a term `amp` is
+  not found in `&amp;`.
+- An identifier that two refsets give different entries is now an error: a page
+  carries one card for each, and a link could show one entry's address and the
+  other's card. So is linking a page again after an entry it shows has changed:
+  keep the page as it was before linking, and link that.
+- Two refsets given to `link_refs` together no longer link inside each other's
+  links. Before, a set whose identifiers appeared in the title or address of a
+  link an earlier set had made broke that link.
+- `link_refs`, `link_sources` and `link_terms` read a page as a browser does: an
+  identifier after a `>` inside an attribute is left alone, a `<SCRIPT>` in
+  capitals no longer stops everything after it from being linked, the slash in
+  `<code/>` closes nothing, and a list of sources written in a script or a
+  comment is not taken for one.
+- `link_refs` refuses an address with another scheme than http(s) wherever it
+  comes from, an entry's `anchor` included; it had checked the refset's `url` only.
+- An entry whose text holds `<!--` and then `<script` no longer makes a browser
+  read the page's data block past its end.
+- A comment in the CSS of a composed page (`compose`) is told from a `/*` inside
+  a string or an address, which it had cut, and `/*! … */` notices are kept.
+- `tools/probe.py` checks identifiers in a drawing and links the page marks:
+  pointed at, reached with Tab and clicked. It says when a page has none.
+  `examples/track.py` builds a page that has both.
+  Its check that a table to filter sorts now presses the table's own heading, not
+  the copy pinned to the top of a longer page.
