@@ -126,7 +126,8 @@ reader features built in (a contents panel with search, parts shown one at a
 time, long tables that open at their first rows, pinned table headings, links
 that land in closed sections, tabs within a section, identifiers and defined
 terms that explain themselves, copying a table or a diagram out, a link to any
-section, charts that draw when seen, maps of places, estate maps and their
+section, charts that draw when seen, charts of counts, crosstabs and tables to
+filter, maps of places, estate maps and their
 flows drawn as sequences, security markings and watermarks). It also draws a
 report view, the JSON file takestock writes for one observation, as a page with
 a stylesheet and script of its own (`report_page`). It is

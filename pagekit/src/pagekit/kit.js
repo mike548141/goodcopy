@@ -2164,6 +2164,152 @@ on("unprint", function () {
 });
 /* pk:end map */
 
+/* pk:feature filter-table */
+/* ── 15. Choose the rows of a table by what they hold ─────────────────────
+ * A div.pk-ft (pagekit.filter_table) says in data-pk-ft which fields its rows
+ * can be filtered by, each with the values found in it, and each row says in
+ * data-pk-v which of those it has, by their places: "0|2 5" is the first value
+ * of the first field and two values of the second. The controls are made here,
+ * so a page without scripting shows no control that does nothing. A row shows
+ * when it has every value chosen and the words searched for. A link marked
+ * data-pk-pick (a count in a crosstab) puts its own values in place of
+ * whatever was chosen, then lands on the table as any link does. A search
+ * result or a link into a row not shown, and the find shortcut, clear the
+ * filters. Headings sort as a long table's do, blank and unknown cells last. Names and
+ * values are only ever written as text. */
+var ftTables = [];
+var FT_ORDER = window.Intl && Intl.Collator ? new Intl.Collator("en-NZ", { numeric: true, sensitivity: "base" }) : null;
+function ftFold(s) { return String(s).normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim(); }
+function ftFill(text, fields) {
+  return text.replace(/\{(\w+)\}/g, function (all, k) { return fields.hasOwnProperty(k) ? fields[k].toLocaleString("en-NZ") : all; });
+}
+function ftShow(f) {
+  var q = ftFold(f.box.value), shown = 0;
+  f.rows.forEach(function (r) {
+    var hit = (!q || r.words.indexOf(q) >= 0) && f.keys.every(function (k, i) { return k.pick < 0 || r.has[i].indexOf(k.pick) >= 0; });
+    r.tr.classList.toggle("pk-filtered", !hit);
+    if (hit) shown++;
+  });
+  var said = [ftFill(shown === f.rows.length ? f.words.rows_all : f.words.rows_some, { n: f.rows.length, shown: shown })];
+  f.keys.forEach(function (k) {
+    if (k.sel) k.sel.value = k.pick < 0 ? "" : String(k.pick);
+    else if (k.pick >= 0) said.push(k.label + ": " + k.values[k.pick]);
+  });
+  f.count.textContent = said.join(" · ");
+  rebuildAll();
+}
+function ftClear(f) {
+  f.box.value = "";
+  f.keys.forEach(function (k) { k.pick = -1; });
+  ftShow(f);
+}
+function ftSet(f) { return !!f.box.value || f.keys.some(function (k) { return k.pick >= 0; }); }
+function ftControl(bar, name, control) {
+  var label = el("label", "pk-ft-ctl");
+  label.appendChild(el("span")).textContent = name;
+  label.appendChild(control);
+  bar.appendChild(label);
+}
+/* The places of cells in order: numbers by the rank the page gives each, then
+ * words, and cells with nothing in them or nothing known last either way. */
+function ftOrder(cells, down) {
+  return cells.map(function (c, i) { return i; }).sort(function (i, j) {
+    var a = cells[i], b = cells[j], d;
+    if (a.none || b.none) return a.none - b.none || i - j;
+    if (a.rank !== null && b.rank !== null) d = a.rank - b.rank;
+    else if (a.rank !== null || b.rank !== null) d = a.rank !== null ? -1 : 1;
+    else d = FT_ORDER ? FT_ORDER.compare(a.text, b.text) : a.text < b.text ? -1 : a.text > b.text ? 1 : 0;
+    return (down ? -d : d) || i - j;
+  });
+}
+function ftSort(f, col) {
+  f.dir = f.col === col ? (f.dir + 1) % 3 : 1;
+  f.col = col;
+  var order = f.rows;
+  if (f.dir) order = ftOrder(f.rows.map(function (r) {
+    var c = r.tr.cells[col], n = c.getAttribute("data-pk-rank");
+    return { none: !!c.querySelector(".pk-ft-unk, .pk-ft-blank"), rank: n === null ? null : Number(n), text: cellText(c) };
+  }), f.dir === 2).map(function (i) { return f.rows[i]; });
+  order.forEach(function (r) { f.body.appendChild(r.tr); });
+  f.heads.forEach(function (th, i) { th.setAttribute("aria-sort", i === col && f.dir ? (f.dir === 1 ? "ascending" : "descending") : "none"); });
+  rebuildAll();
+}
+function initFilterTables() {
+  each(doc.querySelectorAll(".pk-ft[data-pk-ft]"), function (box) {
+    var t = box.querySelector("table"), data = JSON.parse(box.getAttribute("data-pk-ft"));
+    if (!t || !t.tHead || box.querySelector(".pk-ft-bar")) return;
+    var f = { el: box, body: t.tBodies[0], words: data.words, col: -1, dir: 0, heads: [].slice.call(t.tHead.rows[0].cells),
+      keys: data.keys.map(function (k) { return { key: k.key, label: k.label, values: k.values, ids: k.ids || k.values, counts: k.counts, pick: -1 }; }) };
+    f.rows = [].map.call(f.body.rows, function (tr) {
+      return { tr: tr, words: ftFold([].map.call(tr.cells, cellText).join(" ")),
+        has: (tr.getAttribute("data-pk-v") || "").split("|").map(function (v) { return v.split(" ").map(Number); }) };
+    });
+    var bar = el("div", "pk-ft-bar"), clear = el("button", "pk-btn");
+    f.box = el("input");
+    f.box.type = "search";
+    f.box.addEventListener("input", function () { ftShow(f); });
+    ftControl(bar, f.words.search, f.box);
+    f.keys.forEach(function (k) {
+      if (!k.counts) return;
+      k.sel = el("select");
+      k.sel.appendChild(new Option(f.words.any, ""));
+      k.values.forEach(function (v, i) { k.sel.appendChild(new Option(v + " (" + k.counts[i].toLocaleString("en-NZ") + ")", String(i))); });
+      k.sel.addEventListener("change", function () { k.pick = k.sel.value === "" ? -1 : Number(k.sel.value); ftShow(f); });
+      ftControl(bar, k.label, k.sel);
+    });
+    clear.type = "button";
+    clear.textContent = f.words.clear;
+    clear.addEventListener("click", function () { ftClear(f); });
+    bar.appendChild(clear);
+    f.count = el("p", "pk-ft-count");
+    f.count.setAttribute("role", "status");
+    box.insertBefore(f.count, box.firstChild);
+    box.insertBefore(bar, f.count);
+    f.heads.forEach(function (th, i) {
+      var b = el("button", "pk-sortbtn"), mark = el("span", "pk-sortmark");
+      b.type = "button";
+      mark.setAttribute("aria-hidden", "true");
+      while (th.firstChild) b.appendChild(th.firstChild);
+      b.appendChild(mark);
+      th.appendChild(b);
+      th.setAttribute("data-pk-col", String(i));
+      th.setAttribute("aria-sort", "none");
+      b.addEventListener("click", function () { ftSort(f, i); });
+    });
+    ftTables.push(f);
+    ftShow(f);
+  });
+}
+function ftPick(e) {
+  if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  var a = e.target && e.target.closest ? e.target.closest("a[data-pk-pick]") : null;
+  if (!a) return;
+  ftTables.forEach(function (f) {
+    if (f.el !== targetOf(linkTarget(a))) return;
+    var picks = JSON.parse(a.getAttribute("data-pk-pick")), found = f.keys.map(function (k) {
+      var mine = picks.filter(function (p) { return p[0] === k.key; })[0];
+      return mine ? k.ids.indexOf(mine[1]) : -1;
+    });
+    if (found.filter(function (n) { return n >= 0; }).length !== picks.length) return;
+    f.box.value = "";
+    f.keys.forEach(function (k, i) { k.pick = found[i]; });
+    ftShow(f);
+  });
+}
+on("start", initFilterTables);
+on("built", function () {
+  doc.addEventListener("click", ftPick);
+  /* In a viewer's frame a link has no address of its own, and Enter on one
+   * makes no click. */
+  doc.addEventListener("keydown", function (e) { if (e.key === "Enter" && e.target.hasAttribute && e.target.hasAttribute("data-pk-href")) ftPick(e); });
+});
+on("open", function (t) {
+  if (!t || !t.closest || !t.closest(".pk-ft tr.pk-filtered")) return;
+  ftTables.forEach(function (f) { if (f.el.contains(t)) ftClear(f); });
+});
+on("find", function () { ftTables.forEach(function (f) { if (ftSet(f)) ftClear(f); }); });
+/* pk:end filter-table */
+
 /* pk:feature estate-map */
 /* ── 14. An estate map: what runs where, layer by layer ───────────────────
  * pagekit.estatemap writes a <figure class="pk-estate"> holding the model as

@@ -306,3 +306,17 @@
 - `tools/probe.py` checks such a page by real clicks and keys: its parts and
   tabs, a group opened down to the evidence, the filter, a requirement followed
   to its records, the picture's words inside their boxes, and paper.
+- **Charts of counts, crosstabs and tables to filter**: `stacked_bar`,
+  `ranked_bars`, `unit_chart`, `strip_bar`, `crosstab` and `filter_table`, each
+  drawn from a tree of data and a path into it (`value_at`, `read_tree`). A zero is
+  written as 0 and an unknown count as unknown, neither has a bar, and an unknown is
+  in no total. A total is written only for parts said to make up a whole, which a
+  stacked bar says by being one. Negative, infinite and non-numeric counts, keys
+  given twice, keys a scale does not have and paths that lead nowhere are refused
+  (`ChartError`). A crosstab linked to a table is refused when a count is not the
+  number of its rows there.
+- A colour followed by a line break is no longer taken for a colour.
+- Two optional features go with them: `count-charts`, which is styles alone, and
+  `filter-table`.
+- `tools/probe.py` checks that what a chart draws can be seen and is in proportion,
+  and filters, searches, sorts and prints a table by real clicks and keys.

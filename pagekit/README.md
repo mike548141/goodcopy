@@ -36,7 +36,8 @@ short page that uses only some features, and `examples/table_term.py` builds
 `examples/table_term.html`, a page whose first table holds a defined term;
 `examples/estate_table.py` builds a page whose estate map fills the window,
 with a table under it, and `examples/report.py` builds `examples/report.html`,
-a report page with something in every section.
+a report page with something in every section, and `examples/counts.py` builds
+`examples/counts.html`, with every chart of counts, a crosstab and a table to filter.
 
 ## The brand
 
@@ -65,7 +66,8 @@ and a page of sequences.
 the panel with its search and contents, parts, links that land, light and
 dark, markings and watermarks, print. The other features (`pagekit.FEATURES`:
 tabs, showing items by level, long tables, pinned headings, charts, cards for identifiers and terms,
-copying a table or diagram, copying a block, a link to any section, maps, estate maps) go into a
+copying a table or diagram, copying a block, a link to any section, maps, estate maps,
+the styles of charts of counts, tables to filter) go into a
 page only when its markup uses them, found while the page is built
 (`features_needed(html)`); nobody keeps a list. A page names any its markup
 does not show (content its own script adds later) with `page(features=…)` or
@@ -261,6 +263,71 @@ to add a feature, are in `docs/optional-features.md`.
   its paragraphs. It uses the copy command, which works inside SharePoint,
   OneDrive and Teams viewers; where even that is refused, the block's text is
   selected for the reader's own Ctrl+C. Off with `data-pk-copy="off"`.
+- **Charts of counts.** `stacked_bar`, `ranked_bars`, `unit_chart` (a mark for
+  each thing) and `strip_bar` (a bar in little) each take a tree of data and the
+  path of the parts in it: `{key: count}`, or `{key: {"count", "label"}}`.
+  They need no script and work the same on paper.
+
+  ```python
+  data = pagekit.read_tree("season.json")   # refuses a key given twice, and NaN; rounds nothing
+  pagekit.ranked_bars(data, "plots.harvest", title="What the plots grew", unit="Kilograms", whole=True)
+  ```
+
+  - **Write 0 where you know there were none.** A tally made by counting usually
+    leaves out what it found none of, and here a count left out is unknown, not
+    zero.
+  - A zero is written 0 and has no bar. A count that is null or left out is
+    written "unknown", has no bar, and is in no total and no share, which the
+    chart then says. With one unknown the total reads "at least 40".
+  - **A total and shares are written only for parts that make up a whole**, each
+    thing counted in one of them. `ranked_bars` and `unit_chart` write neither unless
+    given `whole=True`: people with a cat and people with a dog don't add up
+    to people. A stacked bar and a strip are pictures of a whole, so drawing one says
+    that the parts make one, and they always have both.
+  - Anything above 0 is drawn wide enough to see, so the smallest parts are drawn
+    a little larger than their share. A share is a whole per cent, "<1%" or
+    ">99%", never 0% or 100% unless it is; rounded shares may not add to 100. A share
+    worked out without an unknown says it is "of the known", beside it or at the head
+    of its column. Counts are never rounded.
+  - A count that is negative, not finite or not a number is refused
+    (`ChartError`), as are a key or a label given twice, a field beside `count` and
+    `label`, and a path that leads nowhere (the message says which step failed).
+  - Every number is text beside the drawing, and the drawing is hidden from a
+    screen reader. In a stacked bar or a strip each part has a number and a
+    pattern as well as a colour. A part too narrow for its number is found by its
+    pattern and by the order, which the words under the bar keep.
+  - `scale=[{"key", "label", "colour"}, …]` gives the parts their order, labels
+    and colours, the same on every chart that takes it. A colour is one, or one for
+    light and one for dark; each is moved only as far as 3:1 against the page needs.
+    A key the scale does not have is refused, and one the data does not have is
+    unknown. Without a scale the colours are steps of the brand's.
+  - `title` names the figure; `labelled_by`, the id of words of your own, does so
+    in its place. `words` replaces any of `COUNT_WORDS`; a word needs a letter in
+    it, so that an unknown can't be made to read as blank or as 0. All text is
+    escaped.
+- **A crosstab.** `crosstab(data, path)` draws `{"row_label", "cols", "rows",
+  "totals", "note"}`, each row with a list of `cells`, a count for each column. **It
+  writes a total only where the data says that total counts something**: `"totals":
+  "across"` for each row's, `"down"` for each column's, `true` for both. A row's own
+  `total` is refused when its cells come to something else. A `scale` colours
+  the columns, which must be all of its steps.
+- **A table to filter.** `filter_table(data, path, ident=…)` draws `{"columns",
+  "rows", "facets"}`: a list to choose from for each facet, its values read from the
+  rows, a search over every column, sortable headings, and a count of the rows
+  shown, read out to screen readers. A null, or a field a row does not have, is
+  written "unknown". Numbers sort as numbers, and a blank or an unknown comes last
+  either way. In a field that rows can be picked by, two things that would look the same (a
+  null and the text "unknown", two names that differ only in their spaces) are refused. A search result
+  or the find shortcut shows every row again; with scripting off, or on paper, every
+  row shows.
+- **Counts that lead to their rows.** Give a crosstab that table's HTML
+  (`table=`), and the fields of it that hold the crosstab's row and column keys
+  (`row_key`, `col_key`; both are needed). Each count above 0, and each row's name,
+  becomes a link that shows those rows. What the crosstab writes is checked against the table as the page
+  is built: a count or a total that is not the number of its rows is refused, and so are an
+  unknown the table has rows for and a value there with no column here. Rows of the table
+  that no row of the crosstab counts are noticed only where column totals are written. With scripting
+  off the link goes to the table, whole.
 - **A map of places.** `geomap(places, frame=…)` returns a
   `<figure class="pk-map">` to put in a page's content: the coastline from
   the bundled atlas (Natural Earth's 1:50m countries; `land(["554"])` gives

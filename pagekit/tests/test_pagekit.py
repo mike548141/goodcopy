@@ -573,7 +573,7 @@ def test_every_fence_names_a_feature_or_a_shared_part():
         assert opened == closed and set(opened) <= known, f"{name}: fences {opened} / {closed}"
         assert not re.search(r"^/\* pk:", _FENCE.sub("", text), re.M), f"{name}: a fence is nested or unmatched"
     js = _chunks(ROOT / "src/pagekit/kit.js")
-    assert set(js) == {"core"} | known, "every feature and shared part has its script"
+    assert set(js) == ({"core"} | known) - set(kit.STYLES_ONLY), "every other feature and shared part has its script"
     for f, needs in kit.FEATURES.items():
         assert set(needs) <= set(kit.SHARED), f"{f} needs only shared parts"
 
@@ -643,6 +643,8 @@ USES = {
     "map": ('<figure class="pk-map"><svg viewBox="0 0 9 9"></svg></figure>', '<div class="pk-map"><p>a note</p></div>'),
     "estate-map": ('<figure class="pk-estate"><figcaption>An estate</figcaption></figure>',
                    '<div class="pk-estate"><p>a note</p></div>'),
+    "count-charts": ('<figure class="pk-ch pk-ch-strip"><p>12</p></figure>', '<figure class="pk-chart"><p>12</p></figure>'),
+    "filter-table": ('<div class="pk-ft" id="t"><p>rows</p></div>', '<div class="pk-ftx"><p>rows</p></div>'),
 }
 
 

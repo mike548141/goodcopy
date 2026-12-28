@@ -1,0 +1,82 @@
+/* pk:feature count-charts */
+/* ── charts of counts, and crosstabs ─────────────────────────────────────
+   No script: this and the markup are the whole of it. A fill is a scale's
+   colour or a step of the brand's, with a pattern over it and an edge that is
+   always dark enough to see, so no part rests on its colour. The edge is an
+   outline, because a border would add to the width that stands for a count. */
+.pk-ch { margin: 1.4rem 0; }
+.pk-ch > figcaption { margin: 0 0 .7rem; font-size: 1rem; font-weight: 650; color: var(--ink, #1d2125); }
+.pk-ch-fill { box-sizing: border-box; background-color: var(--pk-ch-l); outline: 1px solid var(--muted, #555); outline-offset: -1px;
+  --pk-ch-x: color-mix(in srgb, var(--bg, #fff) 62%, transparent); }
+.pk-ch-s0 { --pk-ch-l: var(--brand, #3d5a80); --pk-ch-d: var(--pk-ch-l); }
+.pk-ch-s1 { --pk-ch-l: color-mix(in srgb, var(--brand, #3d5a80) 70%, var(--bg, #fff)); --pk-ch-d: var(--pk-ch-l); }
+.pk-ch-s2 { --pk-ch-l: color-mix(in srgb, var(--brand, #3d5a80) 45%, var(--bg, #fff)); --pk-ch-d: var(--pk-ch-l); }
+.pk-ch-s3 { --pk-ch-l: color-mix(in srgb, var(--brand, #3d5a80) 22%, var(--bg, #fff)); --pk-ch-d: var(--pk-ch-l); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .pk-ch-fill { background-color: var(--pk-ch-d); } }
+:root[data-theme="dark"] .pk-ch-fill { background-color: var(--pk-ch-d); }
+.pk-ch-p1 { background-image: repeating-linear-gradient(45deg, var(--pk-ch-x) 0 2px, transparent 2px 7px); }
+.pk-ch-p2 { background-image: radial-gradient(circle at 3px 3px, var(--pk-ch-x) 0 1.5px, transparent 2px); background-size: 7px 7px; }
+.pk-ch-p3 { background-image: repeating-linear-gradient(-45deg, var(--pk-ch-x) 0 2px, transparent 2px 7px); }
+.pk-ch-p4 { background-image: repeating-linear-gradient(90deg, var(--pk-ch-x) 0 2px, transparent 2px 7px); }
+
+/* A part above 0 can always be seen, however small; a part of 0 is not drawn. */
+.pk-ch-bar { display: flex; gap: 2px; height: 44px; }
+.pk-ch-seg { flex: 0 1 0; min-width: 4px; overflow: hidden; display: flex; align-items: center; justify-content: center; container-type: inline-size; }
+/* A number cut short would be another number, so a part without room for three figures shows none. */
+.pk-ch-seg > b { display: none; }
+@container (min-width: 42px) { .pk-ch-seg > b { display: block; } }
+.pk-ch-seg > b { padding: 0 5px; border-radius: 3px; font-size: .85rem; line-height: 1.5; background: var(--bg, #fff); color: var(--ink, #1d2125); }
+.pk-ch-strip .pk-ch-bar { height: 20px; }
+.pk-ch-strip .pk-ch-seg > b { font-size: .75rem; line-height: 1.2; }
+.pk-ch .pk-ch-line { display: flex; flex-wrap: wrap; gap: .2rem 1.2rem; margin: .45rem 0 0; padding: 0; list-style: none; font-size: .92rem; }
+.pk-ch .pk-ch-line > li + li { margin-top: 0; }
+.pk-ch-sw { display: inline-block; width: 1em; height: 1em; margin-right: .4em; vertical-align: -.12em; }
+
+.pk-ch .pk-tablewrap { margin: .7rem 0 0; overflow-x: auto; }
+.pk-ch table { width: 100%; margin: 0; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.pk-ch th, .pk-ch td { padding: .35rem .7rem; text-align: left; border-bottom: 1px solid var(--line, #d0d4d9); }
+.pk-ch .num { text-align: right; }
+.pk-ch thead th { white-space: normal; vertical-align: bottom; }
+.pk-ch tbody th { font-weight: 600; overflow-wrap: break-word; }
+.pk-ch tfoot > tr > *, .pk-ch-sum { font-weight: 650; }
+.pk-ch-at { white-space: nowrap; }
+.pk-ch-unk { font-style: italic; color: var(--muted, #555); }
+.pk-ch-pair { display: flex; align-items: center; gap: .8rem; }
+.pk-ch-track { flex: 1 1 auto; min-width: 3rem; height: 16px; }
+.pk-ch-len { display: block; min-width: 4px; height: 100%; }
+.pk-ch-n { flex: none; min-width: 3.5rem; text-align: right; white-space: nowrap; }
+.pk-ch-pick { font-weight: 600; }
+
+.pk-ch .pk-ch-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 1.1rem 1.6rem; margin: 0; padding: 0; list-style: none; }
+.pk-ch .pk-ch-groups > li + li { margin-top: 0; }
+.pk-ch-name { display: block; margin-bottom: .35rem; }
+.pk-ch-marks { display: grid; grid-template-columns: repeat(10, 14px); gap: 3px; }
+.pk-ch-mark { width: 14px; height: 14px; }
+.pk-ch :is(.pk-ch-foot, .pk-ch-left, .pk-ch-note, .pk-ch-empty) { margin: .7rem 0 0; font-size: .92rem; }
+.pk-ch-foot, .pk-ch-note { color: var(--muted, #555); }
+.pk-ch .pk-ch-empty { padding: .6rem .8rem; border: 1px dashed var(--muted, #555); }
+@media print { .pk-ch-fill { print-color-adjust: exact; -webkit-print-color-adjust: exact; } .pk-ch .pk-tablewrap { overflow: visible; }
+  .pk-ch-pick { color: inherit; text-decoration: none; } }
+/* pk:end count-charts */
+/* pk:feature filter-table */
+/* ── a table to filter ────────────────────────────────────────────────── */
+.pk-ft { margin: 1.2rem 0; }
+.pk-ft td.num, .pk-ft th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.pk-ft-unk { font-style: italic; color: var(--muted, #555); }
+.pk-ft-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.pk-ft .pk-ft-note { margin: .5rem 0 0; font-size: .92rem; color: var(--muted, #555); }
+.pk-ft-bar { display: flex; flex-wrap: wrap; align-items: end; gap: .6rem 1rem; }
+.pk-ft-ctl { display: flex; flex-direction: column; gap: .2rem; font-size: .85rem; color: var(--pk-muted); }
+.pk-ft-ctl > :is(input, select) { font: inherit; font-size: .95rem; min-height: 36px; max-width: 18rem; padding: 4px 9px; color: var(--pk-ink);
+  background: var(--pk-bg); border: 1px solid var(--pk-muted); border-radius: 6px; }
+.pk-ft-ctl > :is(input, select):focus-visible { outline: 3px solid var(--pk-solid); outline-offset: 1px; }
+.pk-ft .pk-ft-count { margin: .5rem 0; font-size: .9rem; color: var(--pk-muted); }
+.pk-ft .pk-sortbtn { display: inline-flex; align-items: baseline; gap: .3em; margin: 0; padding: 0; border: 0; background: none;
+  font: inherit; color: inherit; text-align: inherit; cursor: pointer; }
+.pk-ft .pk-sortbtn:focus-visible { outline: 3px solid var(--pk-solid); outline-offset: 2px; }
+.pk-ft .pk-sortmark::after { content: "\2195"; font-size: .8em; opacity: .6; }
+.pk-ft th[aria-sort="ascending"] .pk-sortmark::after { content: "\25B2"; opacity: 1; }
+.pk-ft th[aria-sort="descending"] .pk-sortmark::after { content: "\25BC"; opacity: 1; }
+@media screen { .pk-ft tr.pk-filtered { display: none; } }
+@media print { .pk-ft-bar, .pk-ft-count, .pk-ft .pk-sortmark { display: none !important; } }
+/* pk:end filter-table */

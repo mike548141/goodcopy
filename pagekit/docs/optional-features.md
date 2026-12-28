@@ -37,6 +37,8 @@ Everything else is optional (`pagekit.FEATURES`):
 | `section-links` | an h2 to h4 or a fold title outside the page's furniture (the panel gives headings ids as it runs, so an id is not required) |
 | `map` | a `figure.pk-map` (what `geomap()` returns) |
 | `estate-map` | a `figure.pk-estate` (what `estatemap()` returns) |
+| `count-charts` (styles alone) | a `.pk-ch`, or a colour of a scale (`.pk-ch-fill`): what the charts of counts and `crosstab()` return |
+| `filter-table` | a `.pk-ft` (what `filter_table()` returns) |
 
 ## How a page says what it uses
 
@@ -76,6 +78,10 @@ traps in `README.md` still read against one file. A feature's code sits
 between a `pk:feature NAME` line and a `pk:end NAME` line (it may have several
 such stretches, such as its print rules), and the build leaves out the
 stretches a page does not need.
+
+The styles of `count-charts` and `filter-table` are in `counts.css`, fenced the
+same way and read after `kit.css`. `count-charts` has no script
+(`pagekit.STYLES_ONLY`).
 
 Because a left-out feature's functions do not exist on that page, nothing
 outside a feature calls into it. A feature lends its behaviour by moment with

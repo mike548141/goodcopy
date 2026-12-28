@@ -29,6 +29,10 @@ that and what would draw with less than was written, ``support_band`` gives
 the mark a support date gets, ``estate_support`` who supports each box, and ``estate_data`` reads back the model a
 built page carries (compressed, for the page's script).
 
+``stacked_bar``, ``ranked_bars``, ``unit_chart`` and ``strip_bar`` draw counts,
+``crosstab`` counts by two things, and ``filter_table`` rows a reader can filter,
+each from a tree of data and a path into it (``counts``).
+
 ``report_page(view)`` draws a report view, the file takestock writes for one
 observation of an IT estate, as a page in three parts: a summary, the
 architecture, and the inventory with the evidence under each row. ``report_chart``,
@@ -65,6 +69,16 @@ from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
+from .counts import COUNT_WORDS as COUNT_WORDS
+from .counts import ChartError as ChartError
+from .counts import crosstab as crosstab
+from .counts import filter_table as filter_table
+from .counts import ranked_bars as ranked_bars
+from .counts import read_tree as read_tree
+from .counts import stacked_bar as stacked_bar
+from .counts import strip_bar as strip_bar
+from .counts import unit_chart as unit_chart
+from .counts import value_at as value_at
 from .estatemap import EstateModelError as EstateModelError
 from .estatemap import check_estate as check_estate
 from .estatemap import estate_data as estate_data
@@ -115,11 +129,11 @@ def nfc(text: str) -> str:
 
 # ── colour ───────────────────────────────────────────────────────────────────
 
-_HEX = re.compile(r"^#(?:[0-9a-fA-F]{3}){1,2}$")
+_HEX = re.compile(r"#(?:[0-9a-fA-F]{3}){1,2}")
 
 
 def _rgb(colour: str) -> tuple[float, float, float]:
-    if not _HEX.match(colour):
+    if not _HEX.fullmatch(colour):
         raise ValueError(f"a colour is written #rgb or #rrggbb, not {colour!r}")
     h = colour[1:]
     if len(h) == 3:
@@ -296,7 +310,7 @@ def assets(features: Iterable[str] | None = None) -> tuple[str, str]:
     ``features`` names the optional features to carry (`FEATURES`), with the
     parts they share; the core always comes. ``None`` carries every one."""
     keep = set(FEATURES) | set(SHARED) if features is None else _with_needs(features)
-    css = _select(_read("kit.css"), keep)
+    css = _select(_read("kit.css") + _read("counts.css"), keep)
     js = _select(_read("kit.js"), keep)
     carried = " ".join(f for f in FEATURES if f in keep)
     if js.count(_KIT_SLOT) != 1:
@@ -324,7 +338,11 @@ FEATURES: dict[str, tuple[str, ...]] = {
     "section-links": ("clipboard",),
     "map": (),
     "estate-map": (),
+    "count-charts": (),
+    "filter-table": ("cells",),
 }
+#: Features that are styles alone: they work the same with scripting off.
+STYLES_ONLY = ("count-charts",)
 #: Parts that several features use: a table's cells read as text, the side
 #: pane, and the copy command with its notice. Each comes in once, with
 #: whichever feature needs it first, and never on its own.
@@ -469,6 +487,10 @@ class _Uses(HTMLParser):
             self.found.add("map")
         if tag == "figure" and "pk-estate" in cls:
             self.found.add("estate-map")
+        if cls & {"pk-ch", "pk-ch-fill"}:
+            self.found.add("count-charts")
+        if "pk-ft" in cls:
+            self.found.add("filter-table")
         if "pk-tabs" in cls:
             rec.update(kind="tabs", panes=0)
         if "pk-tab" in cls and self.stack and self.stack[-1][3].get("kind") == "tabs":

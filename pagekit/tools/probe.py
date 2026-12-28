@@ -24,7 +24,8 @@ links into hidden places, charts that draw when seen, copying a table or a
 diagram out and a link to a section (by real mouse clicks), tabs within a
 section (by real clicks and keys), the title block one part at a time, an
 estate map and a page of its flows as sequences,
-showing items by level (by real clicks and keys), defined terms, a link arriving
+showing items by level (by real clicks and keys), charts of counts, a table to
+filter and the counts that link into it, defined terms, a link arriving
 into a closed section, the theme switch, reduced motion, print) and checks each did what
 it should. Screenshots go to ``--shots``.
 
@@ -292,10 +293,12 @@ FOOTPRINT = r"""async () => {
   const has = s => !!d.querySelector(s);
   const marks = {'tabs': '.pk-tablist', 'level-filter': '.pk-levelbar', 'long-tables': '.pk-morebar', 'pinned-headings': '.pk-float',
     'charts': '.pk-mo', 'copy-out': '.pk-copybtn', 'copy-blocks': '.pk-blockcopy', 'section-links': '.pk-linkbtn',
-    'cards': 'a.pk-ref[data-pk-title]', 'map': '.pk-map-on', 'estate-map': '.pk-em-on, .pk-es-on'};
+    'cards': 'a.pk-ref[data-pk-title]', 'map': '.pk-map-on', 'estate-map': '.pk-em-on, .pk-es-on', 'filter-table': '.pk-ft-bar'};
   const acted = Object.keys(marks).filter(k => has(marks[k]));
   if (!acted.includes('cards') && has('#pk-refdata') && has('a.pk-ref[data-pk-ref]') && !has('a.pk-ref[title]'))
     acted.push('cards');
+  // Styles alone, so they act where a fill has the edge they give it.
+  if ([...d.querySelectorAll('.pk-ch-fill')].some(x => getComputedStyle(x).outlineStyle === 'solid')) acted.push('count-charts');
   return {kit: d.documentElement.getAttribute('data-pk-kit'), acted};
 }"""
 
@@ -1901,6 +1904,144 @@ def level_checks(pg, frame, mode: str) -> list:
     return out
 
 
+# Charts of counts: what is drawn can be seen, in proportion and in light and
+# dark; and a table to filter shows the rows that hold what was chosen, read here
+# from its words and not from what the script reads.
+COUNT_FILLS = r"""async () => { const d = document, wait = ms => new Promise(r => setTimeout(r, ms));
+  const shut = e => e.closest('details:not([open]), .pk-part[hidden], .pk-tab[hidden]'), was = d.documentElement.getAttribute('data-theme'), out = [];
+  const fills = [...d.querySelectorAll('.pk-ch-fill')].filter(e => !shut(e));
+  if (!fills.length) return null;
+  for (const theme of ['light', 'dark']) {
+    d.documentElement.setAttribute('data-theme', theme); await wait(60);
+    for (const f of fills) { const r = f.getBoundingClientRect(), s = getComputedStyle(f);
+      if (r.width < 3.9 || r.height < 3.9 || s.backgroundColor === 'rgba(0, 0, 0, 0)' || s.outlineStyle !== 'solid')
+        out.push(theme + ': ' + f.className + ' ' + r.width.toFixed(1) + ' by ' + r.height.toFixed(1) + ' ' + s.backgroundColor); } }
+  if (was) d.documentElement.setAttribute('data-theme', was); else d.documentElement.removeAttribute('data-theme');
+  for (const bar of [...d.querySelectorAll('.pk-ch-bar')].filter(b => !shut(b))) {
+    // The room left by the gaps and by the parts held at their least width, shared in proportion, to the pixel.
+    const segs = [...bar.children].map(s => ({s, n: parseFloat(s.style.flexGrow), w: s.getBoundingClientRect().width, least: false}));
+    const wide = bar.getBoundingClientRect().width - parseFloat(getComputedStyle(bar).columnGap) * (segs.length - 1);
+    let each = 0, more = true;
+    while (more) { const free = segs.filter(x => !x.least); more = false;
+      each = (wide - 4 * (segs.length - free.length)) / free.reduce((n, x) => n + x.n, 0);
+      free.forEach(x => { if (x.n * each < 4) x.least = more = true; }); }
+    segs.forEach(x => { const want = x.least ? 4 : x.n * each, b = x.s.querySelector('b');
+      if (Math.abs(x.w - want) > 1) out.push('a part ' + x.w.toFixed(1) + ' wide where its count makes it ' + want.toFixed(1));
+      if (b && b.getBoundingClientRect().width > x.w) out.push('the number ' + b.textContent + ' is wider than its part');
+      if (b && !b.getClientRects().length && x.w > 60) out.push('no number on a part ' + x.w.toFixed(0) + ' wide'); }); }
+  for (const len of [...d.querySelectorAll('.pk-ch-len')].filter(e => !shut(e))) {
+    const w = len.getBoundingClientRect().width, want = Math.max(4, len.parentElement.getBoundingClientRect().width * parseFloat(len.style.width) / 100);
+    if (Math.abs(w - want) > 1) out.push('a bar ' + w.toFixed(1) + ' long where its count makes it ' + want.toFixed(1)); }
+  // Only a table's own box may scroll sideways, never the page under it.
+  for (const f of [...d.querySelectorAll('.pk-ch, .pk-ft')].filter(f => !shut(f)))
+    if (f.scrollWidth > f.clientWidth + 1) out.push('a figure ' + f.scrollWidth + ' wide in a space of ' + f.clientWidth);
+  for (const p of [...d.querySelectorAll('.pk-ch-pair')].filter(p => !shut(p)))
+    if (p.scrollWidth > p.clientWidth + 1) out.push('the count ' + p.textContent + ' runs out of its column');
+  return {n: fills.length, out}; }"""
+FT_PICK = r"""async () => { const d = document, box = [...d.querySelectorAll('.pk-ft')].find(b => b.querySelector('.pk-ft-bar') && !b.closest('details:not([open])'));
+  d.querySelectorAll('[data-probe-ft]').forEach(x => x.removeAttribute('data-probe-ft'));
+  if (!box) return null;
+  const go = [...d.querySelectorAll('.pk-ch-pick')].find(a => (a.getAttribute('href') || a.getAttribute('data-pk-href')) === '#' + box.id && a.closest('td'));
+  if (box.closest('.pk-part[hidden]')) { const a = [...d.querySelectorAll('.pk-panel .pk-a1')].find(l => (l.getAttribute('href') || l.getAttribute('data-pk-href')) === '#' + box.closest('.pk-part').id); if (a) a.click(); }
+  await new Promise(r => setTimeout(r, 300));
+  box.setAttribute('data-probe-ft', 'box'); if (go) go.setAttribute('data-probe-ft', 'go');
+  const heads = [...box.querySelectorAll('thead th')], num = heads.findIndex(h => h.classList.contains('num'));
+  if (num >= 0) heads[num].querySelector('button').setAttribute('data-probe-ft', 'sort');
+  const sel = box.querySelector('select'), name = sel && sel.closest('label').querySelector('span').textContent;
+  const col = heads.findIndex(h => h.querySelector('.pk-sortbtn').firstChild.textContent === name);
+  return {rows: box.querySelectorAll('tbody tr').length, col, num, go: go ? Number(go.textContent.replace(/,/g, '')) : -1,
+          value: sel ? sel.options[1].textContent.replace(/ \([\d,]+\)$/, '') : '', word: box.querySelector('tbody tr:last-child td').textContent}; }"""
+FT_STATE = r"""(want) => { const box = document.querySelector('[data-probe-ft="box"]'), rows = [...box.querySelectorAll('tbody tr')];
+  const on = r => r.getClientRects().length > 0, shown = rows.filter(on), text = (r, i) => { const c = r.cells[i]; return c ? c.textContent.trim() : ''; };
+  const has = r => want.col < 0 ? true : text(r, want.col).split('; ').includes(want.value);
+  return {shown: shown.length, all: rows.length, right: rows.every(r => on(r) === has(r)), count: box.querySelector('.pk-ft-count').textContent,
+          bar: box.querySelector('.pk-ft-bar').getClientRects().length > 0, first: rows.map(r => text(r, 0)).join('|'),
+          nums: want.num < 0 ? [] : rows.map(r => { const c = r.cells[want.num]; return c.querySelector('.pk-ft-unk, .pk-ft-blank') ? null : Number(c.textContent.replace(/,/g, '')); }),
+          sort: want.num < 0 ? '' : box.querySelectorAll('thead th')[want.num].getAttribute('aria-sort'),
+          top: box.getBoundingClientRect().top}; }"""
+FT_SEARCH = r"""async () => { const d = document, wait = ms => new Promise(r => setTimeout(r, ms)), q = d.querySelector('.pk-panel input[type=search]');
+  const row = d.querySelector('[data-probe-ft="box"] tbody tr.pk-filtered');
+  if (!q || !row) return null;
+  q.value = row.cells[0].textContent; q.dispatchEvent(new Event('input', {bubbles: true})); await wait(400);
+  const hit = [...d.querySelectorAll('.pk-panel .pk-rlist a')].find(a => { const t = d.getElementById((a.getAttribute('href') || a.getAttribute('data-pk-href') || '').slice(1)); return t && row.contains(t); });
+  if (hit) { hit.click(); await wait(500); }
+  const ok = !!hit && row.getBoundingClientRect().height > 0;
+  q.value = ''; q.dispatchEvent(new Event('input', {bubbles: true})); await wait(150);
+  return ok; }"""
+
+
+def count_checks(pg, frame, mode: str) -> list:
+    out: list = []
+    drawn = frame.evaluate(COUNT_FILLS)
+    if drawn:
+        out.append(["every part drawn can be seen, in proportion and inside the page, light and dark", not drawn["out"], "; ".join(drawn["out"][:3]) or f"{drawn['n']} drawn"])
+    got = frame.evaluate(FT_PICK)
+    if not got:
+        return out
+    anyone = {"col": -1, "value": "", "num": got["num"]}
+
+    def state(want: dict = anyone) -> dict:
+        pg.wait_for_timeout(250)
+        return frame.evaluate(FT_STATE, want)
+
+    box = frame.locator('[data-probe-ft="box"]')
+    clear = box.locator(".pk-ft-bar button")
+    s = state()
+    out.append(["a table to filter opens with every row", s["shown"] == s["all"] == got["rows"] and s["bar"] and str(s["all"]) in s["count"], s["count"]])
+    if got["col"] >= 0:
+        box.locator("select").first.select_option(index=1)
+        s = state({**anyone, "col": got["col"], "value": got["value"]})
+        out.append(["choosing a value shows exactly the rows that hold it", s["right"] and 0 < s["shown"] < s["all"] and f"{s['shown']} of {s['all']}" in s["count"],
+                    f"{got['value']!r}: {s['shown']} of {s['all']}; says {s['count']!r}"])
+        found = frame.evaluate(FT_SEARCH)
+        if found is not None:
+            s = state()
+            out.append(["search reaches a row not shown and clears the filters", found and s["shown"] == s["all"], f"{s['shown']} of {s['all']} shown"])
+        box.locator("select").first.select_option(index=1)
+        pg.emulate_media(media="print")
+        s = state()
+        pg.emulate_media(media="screen")
+        out.append(["paper shows every row whatever is chosen, and no controls", s["shown"] == s["all"] and not s["bar"], f"{s['shown']} of {s['all']} printed"])
+        pg.keyboard.press("Control+f")
+        s = state()
+        out.append(["the find shortcut clears the filters", s["shown"] == s["all"], f"{s['shown']} of {s['all']} shown"])
+    field = box.locator(".pk-ft-bar input")
+    field.fill(got["word"].upper())
+    s = state()
+    out.append(["words narrow the table whatever their capitals", 0 < s["shown"] < s["all"], f"{got['word']!r}: {s['shown']} of {s['all']}"])
+    clear.click()
+    s = state()
+    out.append(["one button clears the filters", s["shown"] == s["all"] and field.input_value() == "", s["count"]])
+    if got["num"] >= 0:
+        before = s["first"]
+        seen = []
+        for _ in range(3):
+            frame.locator('[data-probe-ft="sort"]').click()
+            seen.append(state())
+        up, down, back = seen
+        known = [n for n in up["nums"] if n is not None]
+        ok = (up["nums"] == sorted(known) + [None] * (len(up["nums"]) - len(known)) and up["sort"] == "ascending"
+              and down["nums"] == sorted(known, reverse=True) + [None] * (len(up["nums"]) - len(known)) and down["sort"] == "descending"
+              and back["first"] == before and back["sort"] == "none")
+        out.append(["numbers sort up, down and back, and unknown stays last", ok, f"{up['nums']}, {down['nums']}"[:160]])
+    if got["go"] >= 0:
+        go = frame.locator('[data-probe-ft="go"]')
+        go.click()
+        s = state()
+        pg.wait_for_timeout(400)
+        s = state()
+        tall = pg.viewport_size["height"]
+        out.append(["a count in a crosstab shows that many rows and lands on them", s["shown"] == got["go"] and -5 <= s["top"] < tall,
+                    f"{got['go']} said, {s['shown']} shown, table at {s['top']:.0f} of {tall}"])
+        clear.click()
+        go.focus()
+        pg.keyboard.press("Enter")
+        s = state()
+        out.append(["a count is followed from the keyboard", s["shown"] == got["go"], f"{s['shown']} shown"])
+        clear.click()
+    return out
+
+
 # A defined term: its card names it and gives its meaning; a click on one
 # defined on this page lands on the definition, on one defined elsewhere opens
 # the pane with the meaning.
@@ -2157,6 +2298,10 @@ def run(page_path: Path, shots: Path | None, chromium: str | None, webkit: str |
                         checks += level_checks(pg, frame, mode)
                     except Exception as e:
                         checks.append(["showing items by level", False, str(e).splitlines()[0][:160]])
+                    try:
+                        checks += count_checks(pg, frame, mode)
+                    except Exception as e:
+                        checks.append(["charts of counts and a table to filter", False, str(e).splitlines()[0][:160]])
                     try:
                         checks += block_checks(pg, frame, mode)
                     except Exception as e:
