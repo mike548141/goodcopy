@@ -43,13 +43,16 @@ record may repeat a listed string and may not add an unlisted one.
 ## PD2 — the author's full name
 
 - **Data:** `Mike Clements` <!-- leakscan:allow:local-term: declared here -->
-- **Why held:** attribution. `pagekit/pyproject.toml` carries it as the package
-  author, which package indexes display.
+- **Why held:** attribution. `pagekit/pyproject.toml` and
+  `copydesk/pyproject.toml` carry it as the package author, which package indexes
+  display.
   Purpose test: attribution fails if the author is anonymous.
 - **Granted by:** the owner's call, 2026-12-13. Asked whether his full name may
   stay in this repository as author and copyright holder, he chose the answer
-  "Yes, keep it".
-- **May stand in:** `pagekit/pyproject.toml`, `docs/PERSONAL-DATA.md`.
+  "Yes, keep it". On 2027-01-02 he chose that `copydesk` carries it as PageKit
+  does.
+- **May stand in:** `pagekit/pyproject.toml`, `copydesk/pyproject.toml`,
+  `docs/PERSONAL-DATA.md`.
 
 ## PD3 — the git author identity on every commit
 

@@ -30,13 +30,13 @@
   <text x="29.5" y="26.6" text-anchor="middle" font-size="1.25" fill="#1f2328">hand-written HTML,</text>
   <text x="29.5" y="28.4" text-anchor="middle" font-size="1.25" fill="#1f2328">build scripts</text>
 
-  <!-- 3 Build: goodcopy, not in the repository yet -->
+  <!-- 3 Build: goodcopy, in the repository in part -->
   <rect x="41" y="16" width="16" height="17" rx="1" fill="#ffffff" stroke="#2a7f62" stroke-width="0.3" stroke-dasharray="1 0.6"/>
   <text x="49" y="19.6" text-anchor="middle" font-size="1.7" font-weight="700" fill="#1f2328">Build</text>
   <text x="49" y="23" text-anchor="middle" font-size="1.25" fill="#1f2328">each working file</text>
   <text x="49" y="24.8" text-anchor="middle" font-size="1.25" fill="#1f2328">into a deliverable</text>
-  <text x="49" y="28.4" text-anchor="middle" font-size="1.15" font-style="italic" fill="#1f5e48">today: your own</text>
-  <text x="49" y="30.1" text-anchor="middle" font-size="1.15" font-style="italic" fill="#1f5e48">short build script</text>
+  <text x="49" y="28.4" text-anchor="middle" font-size="1.15" font-style="italic" fill="#1f5e48">today: copydesk, and</text>
+  <text x="49" y="30.1" text-anchor="middle" font-size="1.15" font-style="italic" fill="#1f5e48">a short script of yours</text>
 
   <!-- 4 PageKit: goodcopy, in the repository today -->
   <rect x="60.5" y="16" width="16" height="17" rx="1" fill="#e3f1ea" stroke="#2a7f62" stroke-width="0.3"/>
@@ -64,6 +64,6 @@
   <rect x="24" y="38" width="3" height="2.4" rx="0.4" fill="#e3f1ea" stroke="#2a7f62" stroke-width="0.3"/>
   <text x="28" y="39.8" font-size="1.3" fill="#1f2328">goodcopy provides it, in this repository today</text>
   <rect x="62" y="38" width="3" height="2.4" rx="0.4" fill="#ffffff" stroke="#2a7f62" stroke-width="0.3" stroke-dasharray="1 0.6"/>
-  <text x="66" y="39.8" font-size="1.3" fill="#1f2328">goodcopy will provide it; not here yet</text>
+  <text x="66" y="39.8" font-size="1.3" fill="#1f2328">goodcopy will provide it; here in part</text>
   <text x="2" y="44.2" font-size="1.15" fill="#4a4f57">The worked example in the README follows one invented organisation through every stage.</text>
 </svg>

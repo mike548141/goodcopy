@@ -136,6 +136,12 @@ into every page, and a bundled coastline atlas (public-domain data) that maps ar
 from. `pagekit/README.md` is its reference. Keep it standard-library only:
 other pieces may depend on PageKit, never the other way round.
 
+Its second is **copydesk** (`copydesk/`), a package of the same shape: it reads
+working files in Markdown into blocks, makes the blocks into the parts of a
+page, and checks the writing. `copydesk/README.md` is its reference. It needs
+PyYAML and nothing else, and does not import PageKit: the two meet only in the
+script that uses both.
+
 ## 🛑 The rule that outranks everything else here
 
 **No organisation's data, and nothing from which an organisation could be
@@ -187,8 +193,8 @@ memory kept for this project.
   then ruff, mypy and pytest for each package) before every commit. `make
   hooks` once per clone.
 - Each package keeps its own source, tests, examples and settings in its own
-  folder (`pagekit/`); the repository's guards, records and the usage guide sit
-  at the top.
+  folder (`pagekit/`, `copydesk/`); the repository's guards, records and the
+  usage guide sit at the top.
 - Exercise every PageKit feature in real engines with `pagekit/tools/probe.py`
   (Playwright, Chromium and WebKit, four ways each). A new feature gets a probe
   check, and the check is proved by breaking the feature once.

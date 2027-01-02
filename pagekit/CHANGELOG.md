@@ -377,3 +377,5 @@
   in a chart, a crosstab or a diagram, and in a field of a table that rows can be
   picked by. A joiner is not such a character, since it changes how emoji and some
   scripts are drawn. Text with nothing in it to see is blank.
+- `anchor_headings`, and so `apply`, sees an id written in single quotation marks, in
+  none, or with spaces round its `=`, so a heading no longer takes a drawing's id.

@@ -744,7 +744,7 @@ def anchor_headings(html: str) -> str:
     already has is kept. Made from the words, not the position, so a link
     still lands after a section is added above it; it changes only if the
     heading's own words do. Idempotent."""
-    taken = set(re.findall(r'\bid="([^"]+)"', html))
+    taken = {*re.findall(r'\bid="([^"]+)"', html), *(attributes(tag).get("id", "") for kind, tag in pieces(html) if kind in ("open", "empty"))}
     keep: list[tuple[int, int]] = []
 
     def inside(at: int) -> bool:

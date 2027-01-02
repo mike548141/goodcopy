@@ -269,6 +269,16 @@ def test_every_section_gets_an_id_from_its_words_and_keeps_its_own():
     assert kit.anchor_headings(out) == out
 
 
+@pytest.mark.parametrize("written", ['id="beds"', "id='beds'", 'id = "beds"', "id\n=\n'beds'", "id=beds", 'ID="beds"'])
+def test_a_heading_steps_past_an_id_however_it_is_written(written):
+    page = f'<svg><linearGradient {written} /><rect fill="url(#beds)"/></svg><h4>Beds</h4><summary>Beds</summary>'
+    out = kit.anchor_headings(page)
+    assert '<h4 id="beds-2">' in out and '<summary id="beds-3">' in out
+    # Only an element's own: not another attribute's, a script's or the words'.
+    for other in ("<p data-id='beds'>x</p>", "<script>at.id = 'beds'</script>", "<p>id = 'beds'</p>", "<!-- <i id='beds'> -->"):
+        assert '<h4 id="beds">' in kit.anchor_headings(f"{other}<h4>Beds</h4>")
+
+
 def test_a_page_made_another_way_becomes_parts_by_its_section_class():
     page = ('<section class="part" id="s01">\n<h2><span class="num">01</span>What we offer &amp; why</h2></section>'
             '<section class="part" id="s02"><h2 class="x">Two</h2></section><section id="o"><h2>Not a part</h2></section>')

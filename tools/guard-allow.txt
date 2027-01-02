@@ -10,3 +10,6 @@ protectivesecurity.govt.nz    # the published New Zealand Protective Security Re
 # The AI coding assistant's co-author trailer address in commit messages.
 anthropic.com
 naturalearthdata.com          # Natural Earth, the public-domain map data the coastline atlas is made from
+# Not a domain: the folder Google Chrome installs itself in on a Mac
+# ("Google Chrome.app"), where copydesk's browser test looks for it.
+chrome.app

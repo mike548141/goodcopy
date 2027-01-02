@@ -16,13 +16,16 @@ guard:
 # The repository's own tools are linted with PageKit's settings.
 lint:
 	cd pagekit && $(VPY) -m ruff check src tests tools examples
+	cd copydesk && $(VPY) -m ruff check src tests
 	$(VPY) -m ruff check --config pagekit/pyproject.toml tools
 
 types:
 	cd pagekit && $(VPY) -m mypy src
+	cd copydesk && $(VPY) -m mypy src
 
 test:
 	cd pagekit && $(VPY) -m pytest -q
+	cd copydesk && $(VPY) -m pytest -q
 
 sample:
 	cd pagekit && $(VPY) examples/sample.py
@@ -30,7 +33,7 @@ sample:
 # Once per clone: a virtualenv with each package installed in editable mode.
 venv:
 	$(PY) -m venv $(VENV)
-	$(VPY) -m pip install -e './pagekit[dev]'
+	$(VPY) -m pip install -e './pagekit[dev]' -e './copydesk[dev]'
 
 # Once per clone: atelier's floor on every commit (the guard runs inside it as a
 # local check, see .atelier-floor.json) and the guard on every commit message.
