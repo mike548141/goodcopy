@@ -2310,6 +2310,174 @@ on("open", function (t) {
 on("find", function () { ftTables.forEach(function (f) { if (ftSet(f)) ftClear(f); }); });
 /* pk:end filter-table */
 
+/* pk:feature flow-diagram */
+/* ── 16. Follow a flow through its diagram ────────────────────────────────
+ * A figure.pk-ch-flow (pagekit.flow_diagram) holds the drawing, its key, a table
+ * of its paths and, as JSON, what each flow's line in a list says. The drawing
+ * comes hidden from a screen reader with nothing in it to press. Here its boxes
+ * and ribbons become buttons (one tab stop, arrow keys between them) that say
+ * what they are when pointed at, and the key's states become buttons too. Any of
+ * them, selected, picks its flows out from end to end and lists them under the
+ * drawing. Flows are known by their places: data-pk-f="0 3" is the first and the
+ * fourth. Every value is only ever written as text. */
+var flCount = 0;
+function flInit(fig) {
+  var src = fig.querySelector(".pk-fl-data"), svg = fig.querySelector(".pk-fl-svg");
+  if (!src || !svg || fig.querySelector(".pk-fl-panel")) return;
+  var D = JSON.parse(src.textContent), W = D.words, cur = null, keys = [];
+  var all = function (q) { return [].slice.call(svg.querySelectorAll(q)); };
+  var items = all(".pk-fl-n").concat(all(".pk-fl-r")), bands = all(".pk-fl-b");
+  function put(tag, cls, text, into) { var n = el(tag, cls); if (text !== undefined) n.textContent = text; if (into) into.appendChild(n); return n; }
+  function digits(n) { return n.toLocaleString("en-NZ"); }
+  function many(n) { return (n === 1 ? W.flow : W.flows).replace("{n}", digits(n)); }
+  function ids(e) { return e.getAttribute("data-pk-f").split(" ").map(Number); }
+  function states(list) {
+    return D.states.map(function (name, s) {
+      var n = list.filter(function (i) { return D.flows[i].s === s; }).length;
+      return n ? name + ": " + digits(n) : "";
+    }).filter(Boolean).join("; ");
+  }
+  /* Whose flows these are, the first few by name. */
+  function whose(list, most) {
+    var found = [];
+    list.forEach(function (i) { [].concat(D.flows[i].n).forEach(function (n) { if (n && found.indexOf(n) < 0) found.push(n); }); });
+    found.sort();
+    return found.length > most ? found.slice(0, most).concat(W.more.replace("{n}", digits(found.length - most))) : found;
+  }
+
+  var hover = put("div", "pk-fl-tip"), panel = put("div", "pk-fl-panel"), head = put("div", "pk-fl-phead", "", panel);
+  var title = put("p", "", W.hint, head), clear = put("button", "pk-btn", W.clear, head), body = put("div", "pk-tablewrap", undefined, panel);
+  hover.hidden = clear.hidden = true;
+  hover.setAttribute("aria-hidden", "true");
+  title.setAttribute("role", "status");
+  clear.type = "button";
+  var how = put("p", "pk-sr", W.keys), box = svg.parentNode;
+  do { how.id = "pk-fl-keys-" + (++flCount); } while (doc.getElementById(how.id));
+  box.parentNode.insertBefore(how, box);
+  box.parentNode.insertBefore(panel, box.nextSibling);
+  fig.appendChild(hover);
+
+  function tell(e, x, y) {
+    var list = ids(e);
+    hover.textContent = "";
+    put("p", "pk-fl-tipname", e.getAttribute("data-pk-name") + ": " + many(list.length), hover);
+    if (list.length === 1) {
+      var dl = put("dl", "", undefined, hover);
+      D.columns.forEach(function (name, i) {
+        var v = [].concat(D.flows[list[0]].c[i]);
+        put("dt", "", name, dl);
+        put("dd", "", v.slice(0, 3).concat(v.length > 3 ? W.more.replace("{n}", digits(v.length - 3)) : []).join("; "), dl);
+      });
+    } else {
+      if (D.states.length) put("p", "", states(list), hover);
+      var ul = put("ul", "", undefined, hover);
+      whose(list, 6).forEach(function (n) { put("li", "", n, ul); });
+      put("p", "", W.select, hover);
+    }
+    move(x, y);
+  }
+  function move(x, y) {
+    hover.hidden = false;
+    var r = fig.getBoundingClientRect(), left = x - r.left + 16, top = y - r.top + 16;
+    if (left + hover.offsetWidth > r.width) left = Math.max(0, x - r.left - hover.offsetWidth - 16);
+    if (y + 16 + hover.offsetHeight > innerHeight) top = y - r.top - hover.offsetHeight - 16;
+    hover.style.left = left + "px";
+    hover.style.top = top + "px";
+  }
+  function hide() { hover.hidden = true; }
+
+  function select(list, name, who) {
+    var on = {};
+    hide();
+    if (cur === who) who = null;
+    cur = who;
+    (who ? list : []).forEach(function (i) { on[i] = true; });
+    svg.classList.toggle("pk-fl-sel", !!who);
+    bands.forEach(function (b) { b.classList.toggle("pk-fl-on", !!on[b.getAttribute("data-pk-f")]); });
+    items.forEach(function (e) {
+      e.classList.toggle("pk-fl-dim", !!who && !ids(e).some(function (i) { return on[i]; }));
+      e.setAttribute("aria-pressed", String(e === who));
+    });
+    keys.forEach(function (k) { k.setAttribute("aria-pressed", String(k === who)); });
+    title.textContent = who ? name + ": " + many(list.length) : W.hint;
+    clear.hidden = !who;
+    body.textContent = "";
+    if (!who) return;
+    var t = put("table", "", undefined, body), tr = t.createTHead().insertRow(-1), rows = put("tbody", "", undefined, t);
+    /* A column of sentences is given the room to be read as sentences. */
+    var room = D.columns.map(function (c, k) {
+      var most = Math.max.apply(null, list.map(function (i) { var v = [].concat(D.flows[i].c[k]); return v.length > 3 ? 0 : v.join("; ").length; }));
+      return most > 80 ? "pk-fl-long" : most > 20 ? "pk-fl-mid" : "";
+    });
+    D.columns.forEach(function (c) { put("th", "", c, tr).scope = "col"; });
+    list.forEach(function (i) {
+      var line = rows.insertRow(-1);
+      D.flows[i].c.forEach(function (v, k) {
+        var td = line.insertCell(-1), d;
+        td.className = room[k];
+        v = [].concat(v);
+        if (v.length > 3) {
+          d = put("details", "", undefined, td);
+          put("summary", "", W.listed.replace("{n}", digits(v.length)), d);
+          put("div", "", v.join("; "), d);
+        } else td.textContent = v.join("; ");
+      });
+    });
+  }
+  function pick(e) { select(ids(e), e.getAttribute("data-pk-name"), e); }
+  function stop(e) { items.forEach(function (x) { x.setAttribute("tabindex", x === e ? "0" : "-1"); }); }
+  function reach(i) { var e = items[(i + items.length) % items.length]; stop(e); e.focus(); }
+
+  svg.removeAttribute("aria-hidden");
+  svg.setAttribute("role", "group");
+  svg.setAttribute("aria-describedby", how.id);
+  var by = fig.getAttribute("aria-labelledby"), cap = fig.querySelector("figcaption");
+  if (by) svg.setAttribute("aria-labelledby", by); else if (cap) svg.setAttribute("aria-label", cap.textContent);
+  svg.querySelector(".pk-fl-heads").setAttribute("aria-hidden", "true");
+  items.forEach(function (e, i) {
+    var list = ids(e);
+    e.setAttribute("role", "button");
+    e.setAttribute("aria-pressed", "false");
+    e.setAttribute("aria-label", [e.getAttribute("data-pk-name") + ": " + many(list.length), states(list), whose(list, 6).join("; ")].filter(Boolean).join(". "));
+    e.addEventListener("pointermove", function (v) { if (v.pointerType !== "mouse") return; if (hover.hidden || hover.pkFor !== e) { hover.pkFor = e; tell(e, v.clientX, v.clientY); } else move(v.clientX, v.clientY); });
+    e.addEventListener("pointerleave", hide);
+    e.addEventListener("focus", function () {
+      stop(e);
+      if (!e.matches(":focus-visible")) return;
+      var r = e.getBoundingClientRect();
+      hover.pkFor = e;
+      tell(e, r.left + Math.min(r.width, 60), r.top + Math.min(r.height, 30));
+    });
+    e.addEventListener("blur", hide);
+    e.addEventListener("click", function () { pick(e); });
+    e.addEventListener("keydown", function (v) {
+      var k = v.key, to = k === "ArrowRight" || k === "ArrowDown" ? i + 1 : k === "ArrowLeft" || k === "ArrowUp" ? i - 1 : k === "Home" ? 0 : k === "End" ? items.length - 1 : null;
+      if (v.metaKey || v.ctrlKey || v.altKey) return;
+      if (to !== null) reach(to);
+      else if (k === "Enter" || k === " ") pick(e);
+      else if (k === "Escape") { hide(); if (cur) select([], "", cur); }
+      else return;
+      v.preventDefault();
+    });
+  });
+  stop(items[0]);
+  each(fig.querySelectorAll(".pk-fl-key > [data-pk-state]"), function (li) {
+    var b = el("button", "pk-fl-state"), s = Number(li.getAttribute("data-pk-state")), list = [];
+    D.flows.forEach(function (f, i) { if (f.s === s) list.push(i); });
+    b.type = "button";
+    b.setAttribute("aria-pressed", "false");
+    while (li.firstChild) b.appendChild(li.firstChild);
+    li.appendChild(b);
+    b.disabled = !list.length;
+    b.addEventListener("click", function () { select(list, D.states[s], b); });
+    keys.push(b);
+  });
+  clear.addEventListener("click", function () { var was = cur; select([], "", cur); if (was) was.focus(); });
+  svg.addEventListener("click", function (v) { if (v.target === svg && cur) select([], "", cur); });
+}
+on("start", function () { each(doc.querySelectorAll(".pk-ch-flow"), flInit); });
+/* pk:end flow-diagram */
+
 /* pk:feature estate-map */
 /* ── 14. An estate map: what runs where, layer by layer ───────────────────
  * pagekit.estatemap writes a <figure class="pk-estate"> holding the model as

@@ -645,6 +645,8 @@ USES = {
                    '<div class="pk-estate"><p>a note</p></div>'),
     "count-charts": ('<figure class="pk-ch pk-ch-strip"><p>12</p></figure>', '<figure class="pk-chart"><p>12</p></figure>'),
     "filter-table": ('<div class="pk-ft" id="t"><p>rows</p></div>', '<div class="pk-ftx"><p>rows</p></div>'),
+    "flow-diagram": ('<figure class="pk-ch pk-ch-flow"><p>12</p></figure>', '<figure class="pk-ch-flows"><p>12</p></figure>'),
+    "box-picture": ('<figure class="pk-ch pk-ch-boxes"><p>12</p></figure>', '<figure class="pk-ch-box"><p>12</p></figure>'),
 }
 
 

@@ -42,6 +42,8 @@ drawing and a link it marked itself;
 with a table under it, and `examples/report.py` builds `examples/report.html`,
 a report page with something in every section, and `examples/counts.py` builds
 `examples/counts.html`, with every chart of counts, a crosstab and a table to filter.
+`examples/diagrams.py` builds `examples/diagrams.html`, with two flow diagrams and a
+picture of boxes in bands.
 
 ## The brand
 
@@ -361,9 +363,10 @@ The design, and how to add a feature, are in `docs/optional-features.md`.
   shown, read out to screen readers. A null, or a field a row does not have, is
   written "unknown". Numbers sort as numbers, and a blank or an unknown comes last
   either way. In a field that rows can be picked by, two things that would look the same (a
-  null and the text "unknown", two names that differ only in their spaces) are refused. A search result
-  or the find shortcut shows every row again; with scripting off, or on paper, every
-  row shows.
+  null and the text "unknown", two names that differ only in their spaces or in an
+  invisible character such as a zero-width space or a soft hyphen) are refused. A
+  search result or the find shortcut shows every row again; with scripting off, or on
+  paper, every row shows.
 - **Counts that lead to their rows.** Give a crosstab that table's HTML
   (`table=`), and the fields of it that hold the crosstab's row and column keys
   (`row_key`, `col_key`; both are needed). Each count above 0, and each row's name,
@@ -372,6 +375,58 @@ The design, and how to add a feature, are in `docs/optional-features.md`.
   unknown the table has rows for and a value there with no column here. Rows of the table
   that no row of the crosstab counts are noticed only where column totals are written. With scripting
   off the link goes to the table, whole.
+- **A flow diagram.** `flow_diagram(data, path)` draws what goes where, and through
+  what: `{"stops", "rows", "columns", "total"}`.
+
+  ```python
+  data = {"stops": [{"key": "from", "label": "Brought by"}, {"key": "shelf", "label": "Its shelf"},
+                    {"key": "who", "label": "Borrowed by"}],
+          "columns": [{"key": "toy", "label": "Toy"}, {"key": "state", "label": "How it came back"}],
+          "rows": [{"toy": "Felt whale", "path": ["A gift", "Animals", "Families"], "state": "whole"},
+                   {"toy": "Kaleidoscope", "path": ["A jumble sale", None, "Families"], "state": "unseen"},
+                   {"toy": "Marble run", "path": ["Things that roll", "Families"], "start": "shelf", "state": "whole"}]}
+  scale = [{"key": "whole", "label": "Came back whole", "colour": "#1f6f8b"},
+           {"key": "unseen", "label": "Nobody looked", "colour": "#6b6b6b"}]
+  pagekit.flow_diagram(data, title="Where the toys went", scale=scale, empty="unseen", names="toy")
+  ```
+
+  - `stops` are the columns, two or more. A row's `path` names the box it is at in
+    each. A row that misses columns at either end has to name the one it starts at, as
+    its `start`, so that a slip in that name cannot move it. Fields of a row that
+    nothing names are neither read nor checked. A null is a stop nobody knows, and is drawn as one. A flow is at one box at a time,
+    so one that is in two at once needs a name for the two together.
+  - **Every row is drawn or the page is not built.** A row that cannot be drawn from
+    its first stop to its last is refused by its number. The bands that were drawn are
+    counted against the rows, and the total under the drawing is that count. A `total`
+    in the data, or a `key` given to two rows, is checked too.
+  - Each flow is one band, all of one width, and the bands that share two stops and a
+    state lie together as a ribbon. The page says so, since a wide ribbon is easily
+    read as a lot of something. A box is as tall as the busier of its two sides, and
+    the number beside it counts all of its flows. In a column between the
+    first and the last, a box that every flow passes through has no name or number
+    beside it: the column's heading has both.
+  - `scale` is as for the charts of counts, and is the key, with a count of each
+    state. `empty` names the state that means nobody looked, drawn as an empty frame.
+  - Pointing at a box or a ribbon says what it is. Selecting one, or a state in the key,
+    picks its flows out from end to end and lists them with the fields in `columns`.
+    The drawing has one tab stop, and the arrow keys move in it. `names` is the field
+    that says whose each flow is. With scripting off, and on paper, there are the
+    drawing, the key and a table of every path with its state, number and names. The
+    other `columns` are only in the list, so give the rows a `filter_table` as well
+    where a reader needs them without it.
+  - A box stands by its number of flows, or by the `order` its stop gives. At most
+    1,000 rows are drawn (`FLOW_LIMIT`). `words` replaces any of `FLOW_WORDS`, `flow`
+    and `flows` among them ("{n} parcels").
+- **Boxes in bands.** `box_picture(data, path, scale=…)` draws strips across the page
+  with boxes three to a row: `{"bands", "edges", "legend", "caveats"}`, the shape a
+  report view gives its picture of an estate, and placed as the report page places
+  that one. A box has a `label`, a `state` of the scale, and may have a `detail`, a
+  `note` and a `figure`, the line in bold at its foot; without one it has its state's
+  name there. A row is as tall as its fullest box needs, so nothing is cut short.
+  `edges` are a table under the picture, each end written by its box's or band's label,
+  or as it is given where it is the id of neither. A second
+  table holds every word of the picture, and is what a screen reader has. A box with no
+  state, a state that is not in the scale and an id given twice are refused.
 - **A map of places.** `geomap(places, frame=…)` returns a
   `<figure class="pk-map">` to put in a page's content: the coastline from
   the bundled atlas (Natural Earth's 1:50m countries; `land(["554"])` gives
@@ -827,6 +882,9 @@ does not look for notes anywhere else, such as attributes or a script's comments
   words, and the caller's sections. A test puts markup in every text and every
   number of a view, runs the script in node, and fails if any of it comes out as a
   tag.
+- A picture of boxes has one geometry, `boxes.lay_out`. The report page's script breaks
+  a box's words itself (`svgWrap`) at the widths that sized the box, `LABEL_CHARS` and
+  `UNDER_CHARS`; change them together.
 - An estate figure is built only after its model has been opened, which is
   asynchronous: a check waits until no figure is marked `pk-em-wait`, and
   reads the model the way the page does (gzip, then base64), never as JSON.

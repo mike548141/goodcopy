@@ -33,6 +33,7 @@ from html import unescape
 from pathlib import Path
 from typing import Any
 
+from .boxes import LABEL_CHARS, UNDER_CHARS, box_height, lay_out, wrap
 from .reportwords import REPORT_WORDS as REPORT_WORDS
 
 FORMAT = "takestock-report-view"
@@ -341,50 +342,19 @@ def _safe_html(view: dict[str, Any], rewrite: Callable[[str], str] | None) -> di
 
 # ── the estate picture ───────────────────────────────────────────────────────
 
-_WIDTH, _PAD, _GAP, _ACROSS = 900, 16, 14, 3
-_BOX_W = (_WIDTH - 2 * _PAD - (_ACROSS - 1) * _GAP) // _ACROSS
-_BOX_H, _BAND_HEAD, _BAND_GAP = 108, 30, 12
-
-
-def _lines(text: Any, width: int) -> int:
-    """How many lines the script's ``svgWrap`` breaks ``text`` into."""
-    lines, used = 1, 0
-    for word in str(text or "").split():
-        if used and used + 1 + len(word) > width:
-            lines, used = lines + 1, len(word)
-        else:
-            used += len(word) + (1 if used else 0)
-    return lines
-
-
 def _box_height(node: Mapping[str, Any]) -> int:
-    """The height a box needs for its words, never cutting one short."""
+    """The height the script's words for a box need: its name, and why nobody
+    measured it or else what it is, in lines as the script's ``svgWrap`` breaks them."""
     unmeasured = node.get("state_declared") or node.get("state") == "unmeasured"
     first, second = ("note", "detail") if unmeasured else ("detail", "note")
-    words = node.get(first) or node.get(second)
-    return max(_BOX_H, 20 + 18 * _lines(node.get("label"), 30) + 17 * _lines(words, 32) + 18)
+    return box_height(len(wrap(node.get("label"), LABEL_CHARS)), len(wrap(node.get(first) or node.get(second), UNDER_CHARS)))
 
 
 def _lay_out(picture: Any) -> dict[str, Any]:
-    """The picture's bands and boxes with their places: bands down the page in the
-    order given, boxes three to a row, each row as tall as its tallest box."""
+    """The picture's bands and boxes with their places, as every picture of boxes has them."""
     if not isinstance(picture, Mapping):
         raise ReportViewError("the view's 'stages.architect.opening.picture' must be an object")
-    if not picture:
-        return {}
-    bands, y = [], _PAD
-    for band in picture.get("bands") or []:
-        nodes, placed, top = band.get("nodes") or [], [], y + _BAND_HEAD
-        rows = [nodes[i:i + _ACROSS] for i in range(0, len(nodes), _ACROSS)] or [[]]
-        for row in rows:
-            height = max(map(_box_height, row), default=_BOX_H)
-            placed += [{**n, "x": _PAD + i * (_BOX_W + _GAP), "y": top, "w": _BOX_W, "h": height}
-                       for i, n in enumerate(row)]
-            top += height + _GAP
-        height = top - _GAP + _PAD - y
-        bands.append({**band, "nodes": placed, "x": 0, "y": y, "w": _WIDTH, "h": height})
-        y += height + _BAND_GAP
-    return {**picture, "bands": bands, "width": _WIDTH, "height": y - _BAND_GAP + _PAD}
+    return lay_out(picture, _box_height)
 
 
 # ── colours ──────────────────────────────────────────────────────────────────

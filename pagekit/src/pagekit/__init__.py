@@ -31,7 +31,9 @@ built page carries (compressed, for the page's script).
 
 ``stacked_bar``, ``ranked_bars``, ``unit_chart`` and ``strip_bar`` draw counts,
 ``crosstab`` counts by two things, and ``filter_table`` rows a reader can filter,
-each from a tree of data and a path into it (``counts``).
+each from a tree of data and a path into it (``counts``). ``flow_diagram`` draws
+flows from stop to stop, one band to each (``flowdiagram``), and ``box_picture``
+boxes in bands, each in the colour of its state (``boxes``), from the same.
 
 ``report_page(view)`` draws a report view, the file takestock writes for one
 observation of an IT estate, as a page in three parts: a summary, the
@@ -74,6 +76,8 @@ from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
+from .boxes import BOX_WORDS as BOX_WORDS
+from .boxes import box_picture as box_picture
 from .counts import COUNT_WORDS as COUNT_WORDS
 from .counts import ChartError as ChartError
 from .counts import crosstab as crosstab
@@ -95,6 +99,8 @@ from .estatemap import estatemap_sequence as estatemap_sequence
 from .estatemap import estatemap_sequence_page as estatemap_sequence_page
 from .estatemap import prepare_estate as prepare_estate
 from .estatemap import support_band as support_band
+from .flowdiagram import FLOW_WORDS as FLOW_WORDS
+from .flowdiagram import flow_diagram as flow_diagram
 from .geomap import geomap as geomap
 from .geomap import land as land
 from .markup import OWN_LINK, attributes, outline, pieces, stands_alone, strip_css_comments, surroundings, tag_name, with_attribute
@@ -318,7 +324,7 @@ def assets(features: Iterable[str] | None = None) -> tuple[str, str]:
     ``features`` names the optional features to carry (`FEATURES`), with the
     parts they share; the core always comes. ``None`` carries every one."""
     keep = set(FEATURES) | set(SHARED) if features is None else _with_needs(features)
-    css = _select(_read("kit.css") + _read("counts.css"), keep)
+    css = _select(_read("kit.css") + _read("counts.css") + _read("diagrams.css"), keep)
     js = _select(_read("kit.js"), keep)
     carried = " ".join(f for f in FEATURES if f in keep)
     if js.count(_KIT_SLOT) != 1:
@@ -348,9 +354,11 @@ FEATURES: dict[str, tuple[str, ...]] = {
     "estate-map": (),
     "count-charts": (),
     "filter-table": ("cells",),
+    "flow-diagram": (),
+    "box-picture": (),
 }
 #: Features that are styles alone: they work the same with scripting off.
-STYLES_ONLY = ("count-charts",)
+STYLES_ONLY = ("count-charts", "box-picture")
 #: Parts that several features use: a table's cells read as text, the side
 #: pane, and the copy command with its notice. Each comes in once, with
 #: whichever feature needs it first, and never on its own.
@@ -495,6 +503,9 @@ class _Uses(HTMLParser):
             self.found.add("estate-map")
         if cls & {"pk-ch", "pk-ch-fill"}:
             self.found.add("count-charts")
+        for cls_, drawn in (("pk-ch-flow", "flow-diagram"), ("pk-ch-boxes", "box-picture")):
+            if cls_ in cls:
+                self.found.add(drawn)
         if "pk-ft" in cls:
             self.found.add("filter-table")
         if "pk-tabs" in cls:

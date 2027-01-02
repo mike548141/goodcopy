@@ -684,7 +684,7 @@ function executiveMarkup(){
 }
 
 /* ── the architect part ── */
-/* Wraps at the same width as _lines() in reportview.py, which sizes the boxes. */
+/* Breaks where wrap() in boxes.py does, which sizes the boxes. */
 function svgWrap(s,max){
  const words=String(s||'').split(/\s+/).filter(Boolean); const out=[]; let cur='';
  for(const w of words){

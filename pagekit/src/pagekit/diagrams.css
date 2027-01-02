@@ -1,0 +1,64 @@
+/* pk:feature flow-diagram */
+/* ── a flow diagram ───────────────────────────────────────────────────────
+   One band to a flow, at the size it is drawn: the letters are never scaled
+   down to fit, the drawing scrolls in its own box. A ribbon is its state's
+   colour let through, so that one crossing another can be followed, inside an
+   edge at full strength, which is what shows it against the page. Nothing moves. */
+.pk-ch .pk-fl-svg { display: block; max-width: none; height: auto; font-family: var(--font); }
+.pk-fl-svg text { font-size: 16px; fill: var(--ink, #1d2125); paint-order: stroke; stroke: var(--bg, #fff); stroke-width: 4px; stroke-linejoin: round; }
+.pk-fl-svg :is(.pk-fl-head, .pk-fl-count) { font-weight: 700; }
+.pk-fl-n rect { fill: var(--ink, #1d2125); }
+.pk-fl-svg .pk-fl-head { fill: var(--brand-2-text, var(--ink, #1d2125)); }
+.pk-fl-r { fill: var(--pk-dg-l); fill-opacity: .75; stroke: var(--pk-dg-l); stroke-width: 1px; }
+.pk-fl-r.pk-fl-empty { fill-opacity: .08; stroke-width: 1.5px; stroke-dasharray: 5 4; }
+.pk-fl-b { display: none; fill: var(--pk-dg-l); stroke: var(--pk-dg-l); stroke-width: .6px; pointer-events: none; }
+.pk-fl-empty > .pk-fl-b { fill-opacity: .45; stroke: none; }
+@container (max-width: 975px) { .pk-ch-flow .pk-dg-wide { display: block; } }
+.pk-dg-sw.pk-fl-empty { border-style: dashed; }
+.pk-ch :is(.pk-fl-width, .pk-ch-line.pk-fl-key) { margin: .45rem 0; font-size: .95rem; }
+.pk-ch .pk-fl-key { align-items: center; }
+.pk-fl-state { display: inline-flex; align-items: center; gap: .3em; min-height: 32px; padding: 3px 12px; font: inherit; color: inherit;
+  background: var(--pk-bg); border: 1px solid var(--pk-muted); border-radius: 16px; cursor: pointer; }
+.pk-fl-state:disabled { cursor: default; border-color: transparent; }
+.pk-fl-state[aria-pressed="true"] { background: var(--surface-2, #e9ecef); box-shadow: inset 0 0 0 2px var(--pk-solid); }
+.pk-fl-state:focus-visible { outline: 3px solid var(--pk-solid); outline-offset: 1px; }
+.pk-fl-tip { position: absolute; z-index: 5; box-sizing: border-box; max-width: min(400px, 92%); padding: 10px 13px; pointer-events: none; font-size: .92rem;
+  line-height: 1.45; color: var(--pk-ink); background: var(--pk-bg); border: 1px solid var(--pk-muted); border-radius: 8px; box-shadow: 0 6px 22px rgba(0, 0, 0, .2); }
+.pk-fl-tip[hidden] { display: none; }
+.pk-ch .pk-fl-tip :is(p, ul, dl, dd) { margin: 0 0 4px; }
+.pk-fl-tip ul { padding-left: 18px; }
+.pk-fl-tip :is(dt, .pk-fl-tipname) { font-weight: 700; }
+.pk-fl-panel { margin: .5rem 0 0; padding: .7rem .9rem; background: var(--surface, #f5f6f7); border: 1px solid var(--line, #d0d4d9); border-radius: 8px; }
+.pk-fl-phead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; }
+.pk-ch .pk-fl-phead > p { margin: 0; font-weight: 650; }
+.pk-fl-phead > [hidden] { display: none; }
+.pk-fl-panel td { vertical-align: top; min-width: 4em; }
+.pk-fl-panel .pk-fl-mid { min-width: 10em; }
+.pk-fl-panel .pk-fl-long { min-width: 21em; }
+.pk-fl-panel .pk-tablewrap:empty { display: none; }
+@media screen {
+  .pk-fl-svg[role] :is(.pk-fl-n, .pk-fl-r) { cursor: pointer; }
+  .pk-fl-sel .pk-fl-r { fill-opacity: .25; }
+  .pk-fl-sel .pk-fl-r.pk-fl-dim { fill-opacity: .05; stroke-opacity: .25; }
+  .pk-fl-sel .pk-fl-n.pk-fl-dim { opacity: .45; }
+  .pk-fl-sel .pk-fl-on { display: inline; }
+  .pk-fl-svg :is(.pk-fl-n, .pk-fl-r):focus { outline: none; }
+  .pk-fl-svg :is(.pk-fl-r:focus-visible, .pk-fl-r[aria-pressed="true"], .pk-fl-n:focus-visible rect, .pk-fl-n[aria-pressed="true"] rect) {
+    stroke: var(--pk-solid, #3d5a80); stroke-width: 3px; stroke-dasharray: none; stroke-opacity: 1; }
+}
+@media print { .pk-fl-panel, .pk-fl-tip { display: none !important; } .pk-ch .pk-fl-svg { max-width: 100%; } .pk-fl-state { padding: 0; border: 0; } }
+/* pk:end flow-diagram */
+/* pk:feature box-picture */
+/* ── boxes in bands ───────────────────────────────────────────────────────
+   Never drawn smaller than it was laid out, so its 14 px letters stay 14 px. */
+.pk-ch .pk-bx-svg { display: block; width: 100%; min-width: 900px; max-width: none; height: auto; font-family: var(--font); }
+.pk-bx-band { fill: var(--surface, #f5f6f7); stroke: var(--line, #d0d4d9); }
+.pk-bx-svg text { font-size: 14px; fill: var(--ink, #1d2125); }
+.pk-bx-name { font-size: 13px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; fill: var(--brand-2-text, var(--ink, #1d2125)); }
+.pk-bx-svg .pk-bx-note { font-size: 13px; fill: var(--muted, #555); }
+.pk-bx-label { font-weight: 600; }
+.pk-bx-foot { font-weight: 700; font-variant-numeric: tabular-nums; }
+.pk-bx-box { fill: var(--pk-dg-l); fill-opacity: .13; stroke: var(--pk-dg-l); stroke-width: 1.5; }
+.pk-bx-box.pk-bx-empty { fill: var(--bg, #fff); fill-opacity: 1; }
+@media print { .pk-ch .pk-bx-svg { min-width: 0; } }
+/* pk:end box-picture */

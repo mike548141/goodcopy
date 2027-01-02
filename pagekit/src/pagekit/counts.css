@@ -55,8 +55,25 @@
 .pk-ch :is(.pk-ch-foot, .pk-ch-left, .pk-ch-note, .pk-ch-empty) { margin: .7rem 0 0; font-size: .92rem; }
 .pk-ch-foot, .pk-ch-note { color: var(--muted, #555); }
 .pk-ch .pk-ch-empty { padding: .6rem .8rem; border: 1px dashed var(--muted, #555); }
+/* What a flow diagram and a picture of boxes share: a state's colour in each
+   scheme, its mark in the key, the box the drawing scrolls in, and its table. */
+.pk-dg-c { --pk-dg-l: var(--pk-ch-l); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .pk-dg-c { --pk-dg-l: var(--pk-ch-d); } }
+:root[data-theme="dark"] .pk-dg-c { --pk-dg-l: var(--pk-ch-d); }
+.pk-ch-flow, .pk-ch-boxes { position: relative; container-type: inline-size; }
+.pk-dg-sw { display: inline-block; flex: none; vertical-align: -.08em; box-sizing: border-box; width: 1.6em; height: .9em; margin-right: .45em; border: 1.5px solid var(--pk-dg-l); border-radius: 2px;
+  background: color-mix(in srgb, var(--pk-dg-l) 75%, var(--bg, #fff)); }
+.pk-dg-sw:is(.pk-fl-empty, .pk-bx-empty) { background: none; }
+.pk-dg-scroll { overflow-x: auto; overflow-y: hidden; }
+.pk-ch .pk-dg-wide { display: none; margin: .3rem 0; font-size: .92rem; font-weight: 600; }
+@container (max-width: 899px) { .pk-ch .pk-dg-wide { display: block; } }
+.pk-ch .pk-dg-wider { display: block; }
+.pk-dg-table { margin: .7rem 0 0; }
+.pk-dg-table > summary { cursor: pointer; font-weight: 600; color: var(--brand-text, inherit); }
 @media print { .pk-ch-fill { print-color-adjust: exact; -webkit-print-color-adjust: exact; } .pk-ch .pk-tablewrap { overflow: visible; }
-  .pk-ch-pick { color: inherit; text-decoration: none; } }
+  .pk-ch-pick { color: inherit; text-decoration: none; }
+  .pk-dg-scroll { overflow: visible; } .pk-dg-wide { display: none !important; }
+  .pk-dg-table :is(th, td):not(.num) { overflow-wrap: anywhere; } }
 /* pk:end count-charts */
 /* pk:feature filter-table */
 /* ── a table to filter ────────────────────────────────────────────────── */

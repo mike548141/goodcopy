@@ -167,7 +167,7 @@ _INLINE = frozenset({"a", "abbr", "b", "bdi", "bdo", "big", "cite", "code", "dat
 #: The kit's own labels that its styles set apart as boxes, and the kit's
 #: elements that set each of their children apart.
 BOXES = frozenset({"pk-chip", "pk-lvl", "pk-pn", "pk-pt", "pk-ps", "pk-org", "pk-org-alt", "pk-org-name",
-                   "pk-ch-sw", "pk-em-ltag"})
+                   "pk-ch-sw", "pk-dg-sw", "pk-em-ltag"})
 _SPACED = frozenset({"pk-docmeta", "pk-stat"})
 #: Characters with no width, which a reader cannot see between two others.
 _NO_WIDTH = dict.fromkeys([0, 0xAD, 0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF])

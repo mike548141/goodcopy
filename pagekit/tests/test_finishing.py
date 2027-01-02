@@ -290,7 +290,8 @@ def test_a_longer_name_that_is_known_or_that_the_pattern_matches_is_not_cut():
 def test_every_label_the_kit_writes_and_draws_as_a_box_ends_a_word():
     """Those its script makes are not on a page when a step reads it."""
     here = Path(kit.__file__).parent
-    css = "\n".join(markup.strip_css_comments((here / f).read_text(encoding="utf-8")) for f in ("base.css", "kit.css", "counts.css"))
+    css = "\n".join(markup.strip_css_comments((here / f).read_text(encoding="utf-8"))
+                    for f in ("base.css", "kit.css", "counts.css", "diagrams.css"))
     boxed = set(re.findall(r"(?m)^\.(pk-[\w-]+)\s*\{[^}]*display:\s*inline-(?:block|flex)", css))
     source = "".join(p.read_text(encoding="utf-8") for p in here.glob("*.py") if p.name != "markup.py")
     written = boxed & set(re.findall(r"pk-[a-z][a-z0-9-]*", source))

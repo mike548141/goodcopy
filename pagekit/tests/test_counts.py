@@ -433,6 +433,50 @@ def test_a_column_nobody_picks_by_may_hold_two_things_that_look_the_same():
     assert "text and for text" not in str(refused.value) and "words=" not in str(refused.value)
 
 
+@pytest.mark.parametrize("hidden", ["\u00ad", "\u200b", "\u200e", "\u200f", "\u061c", "\u2060", "\ufeff"])
+def test_an_invisible_character_does_not_make_two_names_of_one(hidden):
+    with pytest.raises(kit.ChartError, match="given twice"):
+        kit.stacked_bar({"Elm": 1, f"El{hidden}m": 2}, title="Owls")
+    rows = {"columns": ["wood"], "facets": ["wood"], "rows": [{"wood": "Elm"}, {"wood": f"El{hidden}m"}]}
+    with pytest.raises(kit.ChartError, match="an invisible character such as a zero-width space"):
+        kit.filter_table(rows, ident="t", title="Owls")
+
+
+@pytest.mark.parametrize("nothing", ["\u200b", "\u00ad \u2060", "\u200d", "\u200c", "\u200d \u200c"])
+def test_text_that_shows_nothing_is_blank(nothing):
+    only = kit.filter_table({"columns": ["wood"], "rows": [{"wood": nothing}, {"wood": "Elm"}]}, ident="t", title="Owls")
+    assert ">blank</span>" in only
+    with pytest.raises(kit.ChartError, match="is blank; give null"):
+        kit.flow_diagram({"stops": ["in", "out"], "rows": [{"path": [nothing, "b"]}]}, title="Owls")
+    with pytest.raises(kit.ChartError, match="has no label"):
+        kit.box_picture({"bands": [{"label": nothing, "nodes": []}]}, title="Owls", scale=TWO)
+
+
+def flag(region: str) -> str:
+    return "\U0001f3f4" + "".join(chr(0xE0000 + ord(c)) for c in region) + "\U000e007f"
+
+
+@pytest.mark.parametrize("one, other", [
+    (flag("gbeng"), flag("gbsct")),
+    ("\U0001f468\u200d\U0001f469\u200d\U0001f467", "\U0001f468\U0001f469\U0001f467"),
+    ("نامه\u200cای", "نامهای"),
+    ("क्\u200dष", "क्\u200cष"), ("क्\u200dष", "क्ष"), ("क्\u200cष", "क्ष"),
+    ("\u0600\u0661\u0662", "\u0661\u0662"),
+], ids=["flags", "family", "persian", "hindi-joiners", "hindi-joined", "hindi-apart", "number-sign"])
+def test_two_names_that_are_drawn_differently_are_two_names(one, other):
+    for draw in PARTS:
+        page = draw({one: 1, other: 2}, title="Owls")
+        assert one in page and other in page
+    table = kit.filter_table({"columns": ["wood"], "facets": ["wood"], "rows": [{"wood": one, "c": "a"}, {"wood": other, "c": "a"}]},
+                             ident="t", title="Owls", also=["c"])
+    assert held(table)["keys"][0]["counts"] == [1, 1]
+    cross = {"cols": ["a"], "rows": [{"key": k, "cells": [1]} for k in (one, other)], "totals": True}
+    assert len(Page(kit.crosstab(cross, title="Owls", table=table, row_key="wood", col_key="c")).of("pk-ch-pick")) == 4
+    kit.crosstab({"cols": [one, other], "rows": [{"key": "Elm", "cells": [1, 2]}]}, title="Owls")
+    flows = kit.flow_diagram({"stops": ["in", "out"], "rows": [{"path": [one, "b"]}, {"path": [other, "b"]}]}, title="Owls")
+    assert flows.count('class="pk-fl-n"') == 3 and f"{one} → b" in flows and f"{other} → b" in flows
+
+
 def test_a_scale_s_key_may_be_another_step_s_label():
     scale = [{"key": 1, "label": "2", "colour": "#1f6f8b"}, {"key": 2, "label": "3", "colour": "#8c4a6b"}]
     data = {"columns": ["s"], "facets": ["s"], "rows": [{"s": n, "w": "Elm"} for n in (1, 1, 2)]}

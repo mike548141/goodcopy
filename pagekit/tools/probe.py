@@ -25,7 +25,7 @@ diagram out and a link to a section (by real mouse clicks), tabs within a
 section (by real clicks and keys), the title block one part at a time, an
 estate map and a page of its flows as sequences,
 showing items by level (by real clicks and keys), charts of counts, a table to
-filter and the counts that link into it, defined terms, identifiers in a drawing
+filter and the counts that link into it, flow diagrams and boxes in bands, defined terms, identifiers in a drawing
 and links the page marks (pointed at, reached with Tab and clicked), a link arriving
 into a closed section, the theme switch, reduced motion, print) and checks each did what
 it should. Screenshots go to ``--shots``.
@@ -179,7 +179,7 @@ async () => {
   const panel = d.querySelector('.pk-panel');
   if (panel) {
     const q = panel.querySelector('input[type=search]');
-    const para = [...d.querySelectorAll('p')].find(p => !p.closest('.pk-panel, header, footer') && /[a-z]{7,}/.test(p.textContent));
+    const para = [...d.querySelectorAll('p')].find(p => !p.closest('.pk-panel, header, footer, figure') && /[a-z]{7,}/.test(p.textContent));
     const word = para ? para.textContent.match(/[a-z]{7,}/)[0] : 'the';
     q.value = word; q.dispatchEvent(new Event('input', {bubbles: true})); await wait(400);
     const hits = panel.querySelectorAll('.pk-rlist a');
@@ -294,12 +294,14 @@ FOOTPRINT = r"""async () => {
   const has = s => !!d.querySelector(s);
   const marks = {'tabs': '.pk-tablist', 'level-filter': '.pk-levelbar', 'long-tables': '.pk-morebar', 'pinned-headings': '.pk-float',
     'charts': '.pk-mo', 'copy-out': '.pk-copybtn', 'copy-blocks': '.pk-blockcopy', 'section-links': '.pk-linkbtn',
-    'cards': 'a.pk-ref[data-pk-title]', 'map': '.pk-map-on', 'estate-map': '.pk-em-on, .pk-es-on', 'filter-table': '.pk-ft-bar'};
+    'cards': 'a.pk-ref[data-pk-title]', 'map': '.pk-map-on', 'estate-map': '.pk-em-on, .pk-es-on', 'filter-table': '.pk-ft-bar',
+    'flow-diagram': '.pk-fl-panel'};
   const acted = Object.keys(marks).filter(k => has(marks[k]));
   if (!acted.includes('cards') && has('#pk-refdata') && has('a.pk-ref[data-pk-ref]') && !has('a.pk-ref[title]'))
     acted.push('cards');
   // Styles alone, so they act where a fill has the edge they give it.
   if ([...d.querySelectorAll('.pk-ch-fill')].some(x => getComputedStyle(x).outlineStyle === 'solid')) acted.push('count-charts');
+  if ([...d.querySelectorAll('.pk-bx-box')].some(x => getComputedStyle(x).stroke !== 'none')) acted.push('box-picture');
   return {kit: d.documentElement.getAttribute('data-pk-kit'), acted};
 }"""
 
@@ -2044,6 +2046,114 @@ def count_checks(pg, frame, mode: str) -> list:
     return out
 
 
+# Flow diagrams and boxes in bands: every word inside the drawing and clear of its
+# neighbours, at its full size, in light and dark; and a selection that lists the
+# flows the drawing itself has, by real clicks and keys.
+DIAGRAMS = r"""async () => { const d = document, out = [], was = d.documentElement.getAttribute('data-theme'), wait = ms => new Promise(r => setTimeout(r, ms));
+  const figs = [...d.querySelectorAll('.pk-ch-flow, .pk-ch-boxes')].filter(f => !f.closest('details:not([open]), .pk-part[hidden], .pk-tab[hidden]'));
+  if (!figs.length) return null;
+  const over = (a, b, by) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > by && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > by;
+  for (const f of figs) { const svg = f.querySelector('svg'), all = svg.getBoundingClientRect(), box = svg.viewBox.baseVal;
+    if (f.scrollWidth > f.clientWidth + 1) out.push('the page would scroll sideways: ' + f.scrollWidth + ' in ' + f.clientWidth);
+    if (all.width / box.width < .999) out.push('drawn at ' + (all.width / box.width).toFixed(2) + ' of its size');
+    const wide = svg.parentNode.scrollWidth > svg.parentNode.clientWidth + 1, told = f.querySelector('.pk-dg-wide').getClientRects().length > 0;
+    if (wide && !told) out.push('nothing says the drawing is wider than the screen');
+    const words = [...svg.querySelectorAll('text')].map(t => ({t, r: t.getBoundingClientRect()}));
+    words.forEach(w => { if (w.r.left < all.left - .5 || w.r.right > all.right + .5 || w.r.top < all.top - .5 || w.r.bottom > all.bottom + .5) out.push('outside the drawing: ' + w.t.textContent); });
+    words.forEach((a, i) => words.slice(i + 1).forEach(b => { if (over(a.r, b.r, 3)) out.push('"' + a.t.textContent + '" lies over "' + b.t.textContent + '"'); }));
+    for (const b of svg.querySelectorAll('.pk-bx-box')) { const r = b.getBoundingClientRect();
+      words.forEach(w => { if (over(w.r, r, 1) && (w.r.left < r.left || w.r.right > r.right || w.r.top < r.top || w.r.bottom > r.bottom)) out.push('runs out of its box: ' + w.t.textContent); }); } }
+  const lum = c => { const v = c.match(/[\d.]+/g).slice(0, 3).map(Number).map(x => (x /= 255) <= .04045 ? x / 12.92 : Math.pow((x + .055) / 1.055, 2.4)); return .2126 * v[0] + .7152 * v[1] + .0722 * v[2]; };
+  const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
+  for (const theme of ['light', 'dark']) { d.documentElement.setAttribute('data-theme', theme); await wait(60);
+    const page = getComputedStyle(d.body).backgroundColor;
+    for (const f of figs) for (const e of f.querySelectorAll('.pk-fl-r, .pk-bx-box')) { const c = getComputedStyle(e).stroke;
+      if (!/^rgb/.test(c) || ratio(c, page) < 2.99) { out.push(theme + ': an edge of ' + c + ' on ' + page); break; } } }
+  if (was) d.documentElement.setAttribute('data-theme', was); else d.documentElement.removeAttribute('data-theme');
+  return {n: figs.length, out}; }"""
+FLOW_PICK = r"""() => { const d = document, f = [...d.querySelectorAll('.pk-ch-flow')].find(f => f.querySelector('.pk-fl-panel') && !f.closest('details:not([open]), .pk-part[hidden], .pk-tab[hidden]'));
+  d.querySelectorAll('[data-probe-fl]').forEach(x => x.removeAttribute('data-probe-fl'));
+  if (!f) return null;
+  const mark = (e, as) => { if (e) e.setAttribute('data-probe-fl', as); return !!e; }, most = (a, b) => b.getAttribute('data-pk-f').length - a.getAttribute('data-pk-f').length;
+  mark(f, 'fig');
+  const ribbon = [...f.querySelectorAll('.pk-fl-r')].sort(most)[0], box = f.querySelector('.pk-fl-n'), r = ribbon.getBBox();
+  ribbon.scrollIntoView({block: 'center', inline: 'center', behavior: 'instant'});
+  mark(ribbon, 'ribbon'); mark(box, 'box');
+  return {state: mark(f.querySelector('.pk-fl-state:not(:disabled)'), 'state'), ribbon: ribbon.getAttribute('data-pk-f').split(' ').length, box: box.getAttribute('data-pk-f').split(' ').length,
+          all: new Set([...f.querySelectorAll('.pk-fl-b')].map(b => b.getAttribute('data-pk-f'))).size, items: f.querySelectorAll('.pk-fl-n, .pk-fl-r').length}; }"""
+FLOW_STATE = r"""() => { const f = document.querySelector('[data-probe-fl="fig"]'), on = [...f.querySelectorAll('.pk-fl-b')].filter(b => b.getClientRects().length && getComputedStyle(b).display !== 'none');
+  const ids = new Set(on.map(b => b.getAttribute('data-pk-f'))), whole = [...f.querySelectorAll('.pk-fl-b')].filter(b => ids.has(b.getAttribute('data-pk-f'))).length;
+  const tip = f.querySelector('.pk-fl-tip'), panel = f.querySelector('.pk-fl-panel');
+  return {rows: f.querySelectorAll('.pk-fl-panel tbody tr').length, lit: ids.size, whole: whole === on.length, says: panel.querySelector('[role=status]').textContent,
+          tip: tip.getClientRects().length ? tip.textContent : '', panel: panel.getClientRects().length > 0, focus: (document.activeElement.getAttribute && document.activeElement.getAttribute('data-pk-name')) || '',
+          pressed: f.querySelectorAll('[aria-pressed="true"]').length, stops: f.querySelectorAll('svg [tabindex="0"]').length,
+          named: [...f.querySelectorAll('svg [role=button]')].every(e => (e.getAttribute('aria-label') || '').length > 3), width: Math.max(f.scrollWidth, f.querySelector('svg').getBoundingClientRect().width), room: f.clientWidth,
+          note: f.querySelector('.pk-dg-wide').getClientRects().length > 0}; }"""
+
+
+def diagram_checks(pg, frame, mode: str) -> list:
+    out: list = []
+    drawn = frame.evaluate(DIAGRAMS)
+    if drawn:
+        out.append(["every word of a diagram is inside it, whole and clear of the others, its edges seen in light and dark", not drawn["out"],
+                    "; ".join(drawn["out"][:3]) or f"{drawn['n']} drawn"])
+    got = frame.evaluate(FLOW_PICK)
+    if not got:
+        return out
+
+    def state() -> dict:
+        pg.wait_for_timeout(120)
+        return frame.evaluate(FLOW_STATE)
+
+    def shows(s: dict, n: int) -> bool:
+        return s["rows"] == s["lit"] == n and s["whole"] and s["pressed"] == 1 and f"{n:,}" in s["says"]
+    s = state()
+    out.append(["a flow diagram opens with nothing selected, one tab stop and a name for each box and ribbon",
+                s["rows"] == s["lit"] == s["pressed"] == 0 and s["stops"] == 1 and s["named"], s["says"]])
+    ribbon, box = frame.locator('[data-probe-fl="ribbon"]'), frame.locator('[data-probe-fl="box"]')
+    # A curve's middle may be off it, so point just inside the ribbon's own left end.
+    at = ribbon.evaluate("e => { const n = e.getAttribute('d').match(/[\\d.]+/g).map(Number), m = e.getScreenCTM(), r = e.getBoundingClientRect();"
+                         " return {x: (n[0] + 3) * m.a + m.e - r.left, y: (n[1] + (n[8] - n[7]) / 2) * m.d + m.f - r.top}; }")
+    ribbon.hover(position=at)
+    s = state()
+    out.append(["pointing at a ribbon says what it is", f"{got['ribbon']:,}" in s["tip"] and s["rows"] == 0, s["tip"][:90]])
+    ribbon.click(position=at)
+    s = state()
+    out.append(["selecting a ribbon picks its flows out from end to end and lists them", shows(s, got["ribbon"]), f"{got['ribbon']} in it: {s['lit']} lit, {s['rows']} listed"])
+    frame.locator('[data-probe-fl="fig"] .pk-fl-phead button').click()
+    s = state()
+    out.append(["one button clears the selection", s["rows"] == s["lit"] == s["pressed"] == 0, s["says"]])
+    if got["state"]:
+        frame.locator('[data-probe-fl="state"]').click()
+        s = state()
+        n = int(frame.locator('[data-probe-fl="state"] b').inner_text().replace(",", ""))
+        out.append(["a state in the key lists the flows it counts", shows(s, n), f"{n} counted: {s['lit']} lit, {s['rows']} listed"])
+        frame.locator('[data-probe-fl="state"]').click()
+    box.evaluate("e => e.focus()")
+    pg.keyboard.press("Enter")
+    s = state()
+    first = s["focus"]
+    ok = shows(s, got["box"])
+    pg.keyboard.press("ArrowRight")
+    moved = state()
+    pg.keyboard.press("End")
+    pg.keyboard.press("ArrowDown")
+    round_ = state()
+    pg.keyboard.press("Escape")
+    s = state()
+    out.append(["a flow diagram is worked from the keyboard", ok and moved["focus"] not in ("", first) and moved["stops"] == 1 and round_["focus"] == first
+                and s["rows"] == s["lit"] == 0, f"{first!r}, then {moved['focus']!r}, round to {round_['focus']!r}"])
+    box.click()
+    pg.emulate_media(media="print")
+    s = state()
+    pg.emulate_media(media="screen")
+    out.append(["paper has the whole drawing with nothing picked out, and no controls", not s["panel"] and not s["note"] and s["lit"] == 0 and s["width"] <= s["room"] + 1,
+                f"{s['width']:.0f} wide in {s['room']}"])
+    frame.locator('[data-probe-fl="fig"] .pk-fl-phead button').click()
+    pg.mouse.move(0, 0)
+    return out
+
+
 # A defined term: its card names it and gives its meaning; a click on one
 # defined on this page lands on the definition, on one defined elsewhere opens
 # the pane with the meaning.
@@ -2394,6 +2504,10 @@ def run(page_path: Path, shots: Path | None, chromium: str | None, webkit: str |
                         checks += count_checks(pg, frame, mode)
                     except Exception as e:
                         checks.append(["charts of counts and a table to filter", False, str(e).splitlines()[0][:160]])
+                    try:
+                        checks += diagram_checks(pg, frame, mode)
+                    except Exception as e:
+                        checks.append(["flow diagrams and boxes in bands", False, str(e).splitlines()[0][:160]])
                     try:
                         checks += block_checks(pg, frame, mode)
                     except Exception as e:

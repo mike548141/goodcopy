@@ -362,3 +362,18 @@
   `examples/track.py` builds a page that has both.
   Its check that a table to filter sorts now presses the table's own heading, not
   the copy pinned to the top of a longer page.
+- **A flow diagram**: `flow_diagram` draws rows that each have a path of two or more
+  stops and a state, one band to a flow. Every row is drawn from end to end or
+  refused, and the total on the page is counted from what was drawn. Selecting a
+  box, a ribbon or a state picks its flows out and lists them.
+- **Boxes in bands**: `box_picture` draws a picture of boxes in the colours of their
+  states, with its relations and its words as tables. It and the report page place
+  boxes with one function; the report page's output is unchanged.
+- Two more optional features, `flow-diagram` and `box-picture` (styles alone), with
+  their styles in `diagrams.css`. `tools/probe.py` checks both, and
+  `examples/diagrams.py` builds a page that has them.
+- Two names that differ only in an invisible character such as a zero-width space or a
+  soft hyphen are taken for one, as names that differ only in their spaces are: refused
+  in a chart, a crosstab or a diagram, and in a field of a table that rows can be
+  picked by. A joiner is not such a character, since it changes how emoji and some
+  scripts are drawn. Text with nothing in it to see is blank.

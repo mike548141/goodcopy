@@ -329,7 +329,7 @@ def test_the_picture_wraps_its_words_as_the_script_does():
     texts = ["", "one", "a b c", "x" * 50, "a " * 40, "the quick brown fox jumps over the lazy dog again and again", "x" * 32 + " y"]
     out = subprocess.run([node, "-e", f"{wrap};console.log(JSON.stringify({json.dumps(texts)}.map(t=>Math.max(1,svgWrap(t,32).length))))"],
                          capture_output=True, text=True, timeout=60)
-    assert json.loads(out.stdout) == [reportview._lines(t, 32) for t in texts]
+    assert json.loads(out.stdout) == [max(len(reportview.wrap(t, 32)), 1) for t in texts]
 
 
 def test_text_on_every_fill_can_be_read_in_both_schemes():

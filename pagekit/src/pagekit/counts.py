@@ -105,19 +105,19 @@ def _show(value: object) -> str:
     return text if len(text) <= 60 else text[:57] + "..."
 
 
-def _words(given: Mapping[str, str] | None) -> dict[str, str]:
+def _words(given: Mapping[str, str] | None, own: Mapping[str, str] = COUNT_WORDS) -> dict[str, str]:
     for name, text in (given or {}).items():
-        if name not in COUNT_WORDS:
-            raise ChartError(f"there is no word named {name!r}; the words are {', '.join(COUNT_WORDS)}")
+        if name not in own:
+            raise ChartError(f"there is no word named {name!r}; the words are {', '.join(own)}")
         if not isinstance(text, str):
             raise ChartError(f"the word {name!r} must be text")
-        if set(_FIELDS.findall(text)) != set(_FIELDS.findall(COUNT_WORDS[name])):
-            raise ChartError(f"the word {name!r} must hold the same fields as {COUNT_WORDS[name]!r}")
+        if set(_FIELDS.findall(text)) != set(_FIELDS.findall(own[name])):
+            raise ChartError(f"the word {name!r} must hold the same fields as {own[name]!r}")
         # "at least" lost, or "0" for unknown, would turn what is not known into a count.
         if not any(c.isalpha() for c in _FIELDS.sub("", text)):
             raise ChartError(f"the word {name!r} must have a letter in it, not {text!r}")
-    said = {**COUNT_WORDS, **(given or {})}
-    _once((said[name].strip().casefold() for name in _STATES), f"in the words for {', '.join(_STATES)}, the word")
+    said = {**own, **(given or {})}
+    _once((said[name].strip().casefold() for name in _STATES if name in said), f"in the words for {', '.join(_STATES)}, the word")
     return said
 
 
@@ -203,9 +203,22 @@ def _text(value: object, what: str) -> str:
     return str(value)
 
 
+#: Characters that show nothing and change nothing beside them: the soft hyphen, the
+#: zero-width space, the marks of direction, the word joiner and the byte order mark. The
+#: joiners U+200C and U+200D are not here, nor are tags: they change how letters, emoji
+#: and flags are drawn, so names that differ in one look different.
+_UNSEEN = dict.fromkeys((0xAD, 0x200B, 0x200E, 0x200F, 0x061C, 0x2060, 0xFEFF))
+
+
 def _seen(text: str) -> str:
-    """Text as a reader sees it: spaces run together, and a macron in its one-character form."""
-    return " ".join(unicodedata.normalize("NFC", text).split())
+    """Text as a reader sees it: without `_UNSEEN`, spaces run together, and a macron in
+    its one-character form."""
+    return " ".join(unicodedata.normalize("NFC", text.translate(_UNSEEN)).split())
+
+
+def _blank(text: str) -> bool:
+    """Whether text shows nothing: a joiner with nothing to join does not either."""
+    return not _seen(text).strip(" \u200c\u200d")
 
 
 def _once(names: Iterable[str], what: str) -> None:
@@ -748,7 +761,7 @@ def _cell(value: object, scale: Mapping[str, _Step] | None, where: str,
     if isinstance(value, (list, tuple)):
         if not value:
             return _e(words["none"]), state("none", "an empty list"), None
-        if any(v is None or isinstance(v, (list, tuple)) or (isinstance(v, str) and not v.strip()) for v in value):
+        if any(v is None or isinstance(v, (list, tuple)) or (isinstance(v, str) and _blank(v)) for v in value):
             raise ChartError(f"{where}: a list in a cell holds text and numbers only, not {_show(value)}")
         every = [_cell(v, scale, where, words) for v in value]
         return "; ".join(html for html, _, _ in every), [v for _, vs, _ in every for v in vs], None
@@ -760,7 +773,7 @@ def _cell(value: object, scale: Mapping[str, _Step] | None, where: str,
         said = "yes" if value else "no"
         return _e(words[said]), state(said, "true" if value else "false"), None
     if isinstance(value, str):
-        if not value.strip():
+        if _blank(value):
             return (f'<span class="pk-ft-blank"><span aria-hidden="true">–</span><span class="pk-ft-sr">{_e(words["blank"])}</span></span>',
                     state("blank", "empty text"), None)
         return _e(value), [_Value(value, value, "text")], None
@@ -778,7 +791,8 @@ def _apart(values: Iterable[_Value], where: str) -> None:
             if other == v:
                 continue
             if other.kind == v.kind:
-                raise ChartError(f"{where}: {getattr(other, by)!r} and {name!r} differ only in their spaces, or in how a macron "
+                raise ChartError(f"{where}: {getattr(other, by)!r} and {name!r} differ only in their spaces, in an invisible "
+                                 "character such as a zero-width space or a soft hyphen, or in how a macron "
                                  "is written, and look the same to a reader; write them one way in the data")
             own = any(k not in ("text", "a number", "a step of the scale") for k in (other.kind, v.kind))
             alike = "look the same to a reader" if by == "text" else "are one name to a crosstab"

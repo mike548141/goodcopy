@@ -39,6 +39,8 @@ Everything else is optional (`pagekit.FEATURES`):
 | `estate-map` | a `figure.pk-estate` (what `estatemap()` returns) |
 | `count-charts` (styles alone) | a `.pk-ch`, or a colour of a scale (`.pk-ch-fill`): what the charts of counts and `crosstab()` return |
 | `filter-table` | a `.pk-ft` (what `filter_table()` returns) |
+| `flow-diagram` | a `.pk-ch-flow` (what `flow_diagram()` returns) |
+| `box-picture` (styles alone) | a `.pk-ch-boxes` (what `box_picture()` returns) |
 
 ## How a page says what it uses
 
@@ -80,8 +82,10 @@ such stretches, such as its print rules), and the build leaves out the
 stretches a page does not need.
 
 The styles of `count-charts` and `filter-table` are in `counts.css`, fenced the
-same way and read after `kit.css`. `count-charts` has no script
-(`pagekit.STYLES_ONLY`).
+same way and read after `kit.css`, and those of `flow-diagram` and `box-picture` in
+`diagrams.css`. `count-charts` and `box-picture` have no script
+(`pagekit.STYLES_ONLY`). Both diagrams are figures of class `pk-ch`, so a page with one
+carries `count-charts` too, where the styles they share are.
 
 Because a left-out feature's functions do not exist on that page, nothing
 outside a feature calls into it. A feature lends its behaviour by moment with
